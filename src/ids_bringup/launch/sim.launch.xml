@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- ids_bringup: Launch Gazebo Harmonic with the diffbot + ros_gz_bridge -->
+<launch>
+  <!-- Export model path so Gazebo can find warehouse_agv -->
+  <set_env name="GZ_SIM_RESOURCE_PATH" value="$(find-pkg-share ids_bringup)/models"/>
+
+  <!-- Gazebo Harmonic Simulation -->
+  <include file="$(find-pkg-share ros_gz_sim)/launch/gz_sim.launch.py">
+    <arg name="gz_args" value="-r $(find-pkg-share ids_bringup)/worlds/ids_world.sdf --render-engine ogre2"/>
+  </include>
+
+  <!-- ros_gz_bridge: translate Gazebo topics to ROS 2 topics -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="gz_bridge"
+        args="
+          /cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist
+          /odom@nav_msgs/msg/Odometry[gz.msgs.Odometry
+          /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan
+          /imu@sensor_msgs/msg/Imu[gz.msgs.IMU
+        "
+        output="screen"/>
+</launch>

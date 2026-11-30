@@ -1,0 +1,18 @@
+# ROS 2 / colcon build & runtime artifacts
+build/
+install/
+log/
+
+# Runtime logs & scratch files
+*.log
+ids_audit.log
+network_model.bin
+rm.txt
+test.js
+
+# Python / C++ / IDE
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,7 @@
+<library path="drone_plugin">
+  <class type="ids_bringup::DroneVisualPlugin" base_class_type="webots_ros2_driver::PluginInterface">
+    <description>
+      Visual flight kinematics plugin for Drone using Webots C++ Supervisor API.
+    </description>
+  </class>
+</library>

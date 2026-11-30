@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Launch the IDS Core monitoring node -->
+<launch>
+  <node pkg="ids_core" exec="ids_core_node" name="ids_core_node"
+        output="screen">
+    <param name="dos_threshold"      value="100"/>
+    <param name="max_linear_vel"     value="1.0"/>
+    <param name="max_angular_vel"    value="2.5"/>
+    <param name="semantic_tolerance" value="0.3"/>
+    <param name="scan_jump_threshold" value="5.0"/>
+    <param name="log_csv"            value="true"/>
+    <param name="csv_path"           value="ids_telemetry.csv"/>
+    <param name="auto_mitigate"      value="true"/>
+    <param name="tier2_threshold"    value="9.21"/>
+  </node>
+</launch>

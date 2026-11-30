@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ids_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files, world models, and robot models for the IDS project</description>
+  <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ids_core</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>webots_ros2_driver</exec_depend>
+  <exec_depend>pluginlib</exec_depend>
+  <build_depend>pluginlib</build_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+    <webots_ros2_driver plugin="${prefix}/drone_plugin.xml" />
+  </export>
+</package>
