@@ -519,13 +519,6 @@ void IDSCoreLifecycleNode::drain_events_and_audit() {
             }
         }
     }
-
-    ids::AuditRecord rec{};
-    while (engine_.audit_ledger().pop_pending(rec)) {
-        if (audit_file_) {
-            (void)audit_file_->append_record(rec);
-        }
-    }
 }
 
 void IDSCoreLifecycleNode::publish_diagnostics(const ids::EngineSnapshot& snap) {

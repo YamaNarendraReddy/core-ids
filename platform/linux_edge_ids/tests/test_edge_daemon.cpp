@@ -72,7 +72,7 @@ IDS_TEST(persistent_audit_continues_chain_across_restarts_and_detects_tamper) {
         ev.confidence = 0.99F;
         ids::copy_cstr(ev.source.data(), ev.source.size(), "/cmd_vel");
         ids::copy_cstr(ev.detail.data(), ev.detail.size(), "Boot 1 DoS flood");
-        IDS_ASSERT_TRUE(audit1.append_record(engine1.audit_ledger().append(ev)));
+        (void)engine1.audit_ledger().append(ev);
     }
 
     {
@@ -90,7 +90,7 @@ IDS_TEST(persistent_audit_continues_chain_across_restarts_and_detects_tamper) {
         ev.confidence = 0.99F;
         ids::copy_cstr(ev.source.data(), ev.source.size(), "can0");
         ids::copy_cstr(ev.detail.data(), ev.detail.size(), "Boot 2 CAN spoof");
-        IDS_ASSERT_TRUE(audit2.append_record(engine2.audit_ledger().append(ev)));
+        (void)engine2.audit_ledger().append(ev);
     }
 
     uint64_t verified = 0U;
@@ -141,6 +141,38 @@ IDS_TEST(udp_authenticated_wire_roundtrip_and_attack_detection) {
     usleep(5000);
     rx_transport.poll_all(rx_engine, 1015000ULL);
     IDS_ASSERT_EQ(rx_engine.state(), ids::IdsState::kSafeStop);
+}
+
+IDS_TEST(high_rate_can_burst_preserves_unbroken_audit_chain) {
+    const std::string log_path = "/tmp/test_edge_audit_burst.log";
+    std::remove(log_path.c_str());
+
+    const ids::IdsConfig cfg{};
+    {
+        ids::IdsEngine engine(cfg, 1U);
+        (void)engine.can_guard().add_rule(ids::CanRule{0x101U, 8U, false, 5000U, 0U});
+
+        ids_edge::PersistentAuditLog audit(log_path, cfg.hmac_key);
+        uint32_t epoch = 0U;
+        IDS_ASSERT_TRUE(audit.open_and_seed(engine.audit_ledger(), epoch));
+        IDS_ASSERT_EQ(epoch, 1U);
+
+        engine.arm(1000000ULL);
+        // Burst 100 alerts in a single poll tick (> AuditLedgerEngine::kRingCapacity = 64)
+        for (uint32_t i = 0; i < 100U; ++i) {
+            ids::CanFrame bad{};
+            bad.timestamp_us = 1000000ULL + i;
+            bad.can_id = 0x666U;
+            bad.dlc = 8U;
+            engine.on_can_frame(bad, bad.timestamp_us);
+        }
+    }
+
+    uint64_t verified = 0U;
+    std::string err;
+    IDS_ASSERT_TRUE(ids_edge::PersistentAuditLog::verify_file(log_path, cfg.hmac_key, verified, err));
+    IDS_ASSERT_EQ(verified, 100ULL);
+    std::remove(log_path.c_str());
 }
 
 int main() { return ids::test::run_all(); }

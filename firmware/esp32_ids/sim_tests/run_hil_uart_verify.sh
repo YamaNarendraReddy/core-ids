@@ -93,14 +93,15 @@ finally:
     os.close(fd)
 PYEOF
 
-grep "^AUDIT:" "$HIL_LOG" | sed 's/^AUDIT://' | tr -d '\r' > "$HIL_AUDIT" || true
+grep -a "^AUDIT:" "$HIL_LOG" | sed 's/^AUDIT://' | tr -d '\r' > "$HIL_AUDIT" || true
 
 echo "=== Verifying Physical ESP32 Silicon Detections ==="
-grep -q "ESP32 IDS Ready" "$HIL_LOG"
-grep -q "INIT -> MONITORING | STO=1" "$HIL_LOG"
-grep -q "WIRE_REPLAY" "$HIL_LOG"
-grep -q "ROGUE_BOUNDS" "$HIL_LOG"
-grep -q "WATCHDOG_TIMEOUT" "$HIL_LOG"
+test -s "$HIL_AUDIT"
+grep -aq "ESP32 IDS Ready" "$HIL_LOG"
+grep -aq "INIT -> MONITORING | STO=1" "$HIL_LOG"
+grep -aq "WIRE_REPLAY" "$HIL_LOG"
+grep -aq "ROGUE_BOUNDS" "$HIL_LOG"
+grep -aq "WATCHDOG_TIMEOUT" "$HIL_LOG"
 
 if [[ -x "$ROOT_DIR/install/ids_core/lib/ids_core/verify_audit_log" ]]; then
   "$ROOT_DIR/install/ids_core/lib/ids_core/verify_audit_log" "$HIL_AUDIT"

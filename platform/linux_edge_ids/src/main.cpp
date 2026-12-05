@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
                 wf.timestamp_us = now_us;
                 wf.payload_len = ids::wire::pack_alert(net_ev, wf.payload.data(), wf.payload.size());
                 transports.broadcast_wire_frame(wf, cfg.hmac_key);
-                (void)audit_file.append_record(engine.audit_ledger().append(net_ev));
+                (void)engine.audit_ledger().append(net_ev);
             }
 
             // Emit authenticated heartbeat to direct MCU/ROS2 unless acting as transparent master relay
@@ -203,11 +203,6 @@ int main(int argc, char** argv) {
                 wf.payload_len = ids::wire::pack_alert(ev, wf.payload.data(), wf.payload.size());
                 transports.broadcast_wire_frame(wf, cfg.hmac_key);
             }
-        }
-
-        ids::AuditRecord rec{};
-        while (engine.audit_ledger().pop_pending(rec)) {
-            (void)audit_file.append_record(rec);
         }
 
         if (once) {

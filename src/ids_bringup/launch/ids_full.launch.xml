@@ -25,5 +25,5 @@
     <param name="bind_addr" value="127.0.0.1" />
   </node>
 
-  <node if="$(var use_sim_plant)" pkg="ids_core" exec="drone_patrol_node" name="drone_patrol_node" output="screen" />
+  <node if="$(var use_sim_plant)" pkg="ids_core" exec="drone_patrol_node" output="screen" />
 </launch>

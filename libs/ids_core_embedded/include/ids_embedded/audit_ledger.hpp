@@ -24,12 +24,17 @@ struct AuditRecord {
 
 class AuditLedgerEngine {
 public:
-    static constexpr size_t kRingCapacity = 24U;
+    static constexpr size_t kRingCapacity = 64U;
+    using AuditSinkFn = void (*)(const AuditRecord&, void*) noexcept;
 
     explicit AuditLedgerEngine(const std::array<uint8_t, kHmacKeyBytes>& key,
                                uint32_t boot_epoch = 1U) noexcept;
 
     void set_key(const std::array<uint8_t, kHmacKeyBytes>& key) noexcept { key_ = key; }
+    void set_sink(AuditSinkFn fn, void* ctx) noexcept {
+        sink_fn_ = fn;
+        sink_ctx_ = ctx;
+    }
 
     // Continue an existing persisted chain cleanly across restarts.
     void seed_tail(uint64_t next_index,
@@ -68,6 +73,8 @@ private:
     uint32_t boot_epoch_{1U};
     std::array<uint8_t, kSha256DigestBytes> prev_hmac_{};
     FixedRingBuffer<AuditRecord, kRingCapacity> pending_{};
+    AuditSinkFn sink_fn_{nullptr};
+    void* sink_ctx_{nullptr};
 };
 
 } // namespace ids

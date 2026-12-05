@@ -29,9 +29,12 @@ public:
                                           std::string& out_error);
 
 private:
+    static void sink_trampoline(const ids::AuditRecord& rec, void* ctx) noexcept;
+
     std::string path_;
     std::array<uint8_t, ids::kHmacKeyBytes> key_{};
     std::ofstream stream_;
+    ids::AuditLedgerEngine* attached_ledger_{nullptr};
 };
 
 } // namespace ids_edge

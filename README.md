@@ -28,11 +28,11 @@ Designed against **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-1 / IEC 61508
 
 ## Verified Performance & Footprint
 
-- **Embedded Core Throughput (`ids_benchmark`, `100,000` frames, Release):** `0.161 us` mean latency (`P99: 0.244 us`), **`4,718,363 frames/sec`**, `IdsEngine` state footprint `22,496 bytes`, `0` heap allocations on hot path (`ASan+UBSan` + `cppcheck` clean).
+- **Embedded Core Throughput (`ids_benchmark`, `100,000` frames, Release):** `0.071 us` mean latency (`P99: 0.114 us`), **`10,579,455 frames/sec`**, `IdsEngine` state footprint `32,112 bytes`, `0` heap allocations on hot path (`ASan+UBSan` + `cppcheck` clean).
 - **Classic ESP32 (`ESP32-D0WDQ6` 4MB flash):**
-  - Default UART/HIL build: `217,760` bytes (`0x352a0` B; `86%` app partition free).
+  - Default UART/HIL build: `217,712` bytes (`0x35270` B; `86%` app partition free).
   - Full UART + TWAI CAN + WiFi UDP build: `802,581` bytes (`49%` app partition free), `70,864` B DRAM used (`109,872` B remaining), `102,275` B IRAM used (`28,797` B remaining).
-- **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`59 allocs, 59 frees`, `0 errors`).
+- **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`68 allocs, 68 frees`, `0 errors`).
 
 ---
 

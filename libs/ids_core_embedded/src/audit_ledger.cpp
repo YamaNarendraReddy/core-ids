@@ -173,7 +173,12 @@ AuditRecord AuditLedgerEngine::append(const DetectionEvent& event) noexcept {
 
     prev_hmac_ = rec.hmac;
     ++next_index_;
-    pending_.push_overwrite(rec);
+    if (sink_fn_ != nullptr) {
+        // Persist synchronously when attached so high-rate floods never drop chain indices in RAM.
+        sink_fn_(rec, sink_ctx_);
+    } else {
+        pending_.push_overwrite(rec);
+    }
     return rec;
 }
 

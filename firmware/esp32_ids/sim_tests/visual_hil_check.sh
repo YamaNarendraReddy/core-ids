@@ -210,23 +210,24 @@ finally:
     os.close(fd)
 PYEOF
 
-grep "^AUDIT:" "$HIL_LOG" | sed 's/^AUDIT://' | tr -d '\r' > "$HIL_AUDIT" || true
-WIRE_COUNT=$(grep -c "^WIRE:" "$HIL_LOG" || true)
+grep -a "^AUDIT:" "$HIL_LOG" | sed 's/^AUDIT://' | tr -d '\r' > "$HIL_AUDIT" || true
+WIRE_COUNT=$(grep -ac "^WIRE:" "$HIL_LOG" || true)
 
 echo ""
 echo "=== Verifying Physical ESP32 Silicon Detections & Electrical Pin Feedback ==="
-grep -q "ESP32 IDS Ready" "$HIL_LOG"
-grep -q "PIN_FB=1" "$HIL_LOG"
-grep -q "PIN_FB=0" "$HIL_LOG"
-grep -q "INIT -> MONITORING | STO=1 | PIN_FB=1" "$HIL_LOG"
-grep -q "WIRE_AUTH_FAIL" "$HIL_LOG"
-grep -q "WIRE_REPLAY" "$HIL_LOG"
-grep -q "ROGUE_BOUNDS" "$HIL_LOG"
-grep -q "Non-finite NaN/Inf velocity command" "$HIL_LOG"
-grep -q "CAN_UNAUTH_ID" "$HIL_LOG"
-grep -q "CAN_DLC_MISMATCH" "$HIL_LOG"
-grep -q "DOS_RATE" "$HIL_LOG"
-grep -q "WATCHDOG_TIMEOUT" "$HIL_LOG"
+test -s "$HIL_AUDIT"
+grep -aq "ESP32 IDS Ready" "$HIL_LOG"
+grep -aq "PIN_FB=1" "$HIL_LOG"
+grep -aq "PIN_FB=0" "$HIL_LOG"
+grep -aq "INIT -> MONITORING | STO=1 | PIN_FB=1" "$HIL_LOG"
+grep -aq "WIRE_AUTH_FAIL" "$HIL_LOG"
+grep -aq "WIRE_REPLAY" "$HIL_LOG"
+grep -aq "ROGUE_BOUNDS" "$HIL_LOG"
+grep -aq "Non-finite NaN/Inf velocity command" "$HIL_LOG"
+grep -aq "CAN_UNAUTH_ID" "$HIL_LOG"
+grep -aq "CAN_DLC_MISMATCH" "$HIL_LOG"
+grep -aq "DOS_RATE" "$HIL_LOG"
+grep -aq "WATCHDOG_TIMEOUT" "$HIL_LOG"
 test "$WIRE_COUNT" -ge 5
 echo "[PASS] Signed WIRE:<hex> telemetry packets emitted by ESP32: $WIRE_COUNT"
 

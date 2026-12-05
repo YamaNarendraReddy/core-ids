@@ -11,9 +11,19 @@ PersistentAuditLog::PersistentAuditLog(std::string path,
     : path_(std::move(path)), key_(key) {}
 
 PersistentAuditLog::~PersistentAuditLog() noexcept {
+    if (attached_ledger_ != nullptr) {
+        attached_ledger_->set_sink(nullptr, nullptr);
+    }
     if (stream_.is_open()) {
         stream_.flush();
         stream_.close();
+    }
+}
+
+void PersistentAuditLog::sink_trampoline(const ids::AuditRecord& rec, void* ctx) noexcept {
+    auto* self = static_cast<PersistentAuditLog*>(ctx);
+    if (self != nullptr) {
+        (void)self->append_record(rec);
     }
 }
 
@@ -86,7 +96,12 @@ bool PersistentAuditLog::open_and_seed(ids::AuditLedgerEngine& ledger, uint32_t&
     out_next_epoch = max_epoch + 1U;
     ledger.seed_tail(next_idx, out_next_epoch, last_hmac);
     stream_.open(path_, std::ios::out | std::ios::app);
-    return stream_.is_open();
+    if (!stream_.is_open()) {
+        return false;
+    }
+    attached_ledger_ = &ledger;
+    ledger.set_sink(&PersistentAuditLog::sink_trampoline, this);
+    return true;
 }
 
 bool PersistentAuditLog::append_record(const ids::AuditRecord& rec) {
