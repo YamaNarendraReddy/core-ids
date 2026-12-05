@@ -1,0 +1,25 @@
+ids_core_node:
+  ros__parameters:
+    platform_type: "uav"
+    dos_threshold: 100
+    max_linear_vel: 1.0
+    max_angular_vel: 2.5
+    max_climb_rate: 2.5
+    max_tilt_angle: 0.61
+    kalman_chi2_threshold: 11.34
+    auto_mitigate: true
+    require_heartbeat: false
+    enforce_publisher_policy: true
+    allowed_cmd_publishers: "drone_patrol_node,teleop_twist_keyboard"
+    allowed_scan_publishers: "drone_kinematics_sim,gz_bridge,rplidar_node"
+    audit_log_path: "ids_audit.log"
+    edge_udp_rx_port: 8889
+    edge_udp_tx_ip: "127.0.0.1"
+    edge_udp_tx_port: 8888
+
+network_monitor_node:
+  ros__parameters:
+    syn_recv_limit: 32
+    rx_bps_limit: 52428800
+    can_interface: ""
+    can_max_rate_hz: 500

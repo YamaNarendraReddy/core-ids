@@ -2,19 +2,16 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>ids_network</name>
-  <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="indra@todo.todo">indra</maintainer>
-  <license>TODO: License declaration</license>
+  <version>2.0.0</version>
+  <description>Dependency-free Tier 0 Linux /proc and SocketCAN IDS monitor for ROS 2 Jazzy</description>
+  <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>std_msgs</depend>
+  <depend>diagnostic_msgs</depend>
   <depend>ids_msgs</depend>
-
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

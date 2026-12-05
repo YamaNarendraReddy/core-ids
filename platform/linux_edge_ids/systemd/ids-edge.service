@@ -1,0 +1,27 @@
+[Unit]
+Description=Industry-Grade Cyber-Physical Edge IDS Daemon (RPi / NVIDIA Jetson)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ids_edge_daemon \
+  --audit /var/log/ids/edge_audit.log \
+  --can can0 \
+  --udp-rx 8889 \
+  --udp-tx 127.0.0.1:8888 \
+  --ipc-sock /run/ids_edge.sock
+Restart=always
+RestartSec=2
+Nice=-10
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=20
+MemoryLock=infinity
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/ids /run
+CapabilityBoundingSet=CAP_NET_RAW CAP_SYS_NICE CAP_IPC_LOCK
+
+[Install]
+WantedBy=multi-user.target

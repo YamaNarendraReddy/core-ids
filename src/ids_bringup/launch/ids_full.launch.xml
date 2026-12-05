@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="platform_type" default="uav" />
+  <arg name="can_interface" default="" />
+  <arg name="uart_device" default="" />
+  <arg name="audit_log_path" default="ids_audit.log" />
+  <arg name="use_sim_plant" default="true" />
+  <arg name="use_dashboard" default="true" />
+
+  <node pkg="ids_core" exec="ids_core_node" name="ids_core_node" output="screen">
+    <param from="$(find-pkg-share ids_bringup)/config/ids_params.yaml" />
+    <param name="platform_type" value="$(var platform_type)" />
+    <param name="edge_can_interface" value="$(var can_interface)" />
+    <param name="edge_uart_device" value="$(var uart_device)" />
+    <param name="audit_log_path" value="$(var audit_log_path)" />
+  </node>
+
+  <node pkg="ids_network" exec="network_monitor_node" name="network_monitor_node" output="screen">
+    <param from="$(find-pkg-share ids_bringup)/config/ids_params.yaml" />
+    <param name="can_interface" value="$(var can_interface)" />
+  </node>
+
+  <node if="$(var use_dashboard)" pkg="ids_dashboard" exec="dashboard_bridge" name="ids_dashboard_bridge" output="screen">
+    <param name="port" value="8080" />
+    <param name="bind_addr" value="127.0.0.1" />
+  </node>
+
+  <node if="$(var use_sim_plant)" pkg="ids_core" exec="drone_patrol_node" name="drone_patrol_node" output="screen" />
+</launch>

@@ -1,0 +1,10 @@
+# Copy this template to sdkconfig.wifi.local (gitignored) and set your network/host IP:
+#   idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig \
+#     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32;sdkconfig.wifi.local" set-target esp32
+#   idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig -p /dev/ttyUSB0 flash
+CONFIG_IDS_ENABLE_WIFI_UDP=y
+CONFIG_IDS_WIFI_SSID="YOUR_WIFI_SSID"
+CONFIG_IDS_WIFI_PASSWORD="YOUR_WIFI_PASSWORD"
+CONFIG_IDS_UDP_RX_PORT=8888
+CONFIG_IDS_UDP_TX_IP="192.168.1.100"
+CONFIG_IDS_UDP_TX_PORT=8889

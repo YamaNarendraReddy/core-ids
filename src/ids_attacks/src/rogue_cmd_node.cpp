@@ -1,81 +1,42 @@
-// =============================================================================
-// rogue_cmd_node.cpp — Rogue node that sporadically hijacks navigation
-//                       by publishing unauthorized velocity commands
-// =============================================================================
-
-#include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <rclcpp/rclcpp.hpp>
+
 #include <chrono>
-#include <random>
 
-using namespace std::chrono_literals;
-
-class RogueCmdNode : public rclcpp::Node
-{
+class RogueCmdNode : public rclcpp::Node {
 public:
-    RogueCmdNode() : Node("rogue_cmd_node"), gen_(std::random_device{}())
-    {
-        declare_parameter("duration_sec", 15.0);
-        declare_parameter("inject_interval_ms", 500);  // Time between injections
-        declare_parameter("burst_count", 3);            // Messages per burst
+    RogueCmdNode() : Node("rogue_cmd_node") {
+        declare_parameter("duration_sec", 4.0);
+        declare_parameter("linear_x", 3.5);
+        duration_sec_ = get_parameter("duration_sec").as_double();
+        linear_x_ = get_parameter("linear_x").as_double();
 
-        duration_       = get_parameter("duration_sec").as_double();
-        burst_count_    = get_parameter("burst_count").as_int();
-        int interval_ms = get_parameter("inject_interval_ms").as_int();
-
-        pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
-
-        timer_ = create_wall_timer(
-            std::chrono::milliseconds(interval_ms),
-            std::bind(&RogueCmdNode::inject, this));
-
-        start_time_ = std::chrono::steady_clock::now();
-
-        RCLCPP_WARN(get_logger(),
-            "=== ROGUE NODE STARTED === Injecting commands every %d ms",
-            interval_ms);
+        pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel_raw", 10);
+        start_ = std::chrono::steady_clock::now();
+        timer_ = create_wall_timer(std::chrono::milliseconds(100), [this]() {
+            const double elapsed =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
+            if (elapsed > duration_sec_) {
+                timer_->cancel();
+                rclcpp::shutdown();
+                return;
+            }
+            geometry_msgs::msg::Twist msg{};
+            msg.linear.x = linear_x_;
+            msg.angular.z = 3.2;
+            pub_->publish(msg);
+        });
     }
 
 private:
-    void inject()
-    {
-        auto elapsed = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - start_time_).count();
-
-        if (elapsed > duration_) {
-            RCLCPP_WARN(get_logger(),
-                "=== ROGUE NODE STOPPED === Injected %zu commands", count_);
-            timer_->cancel();
-            rclcpp::shutdown();
-            return;
-        }
-
-        // Inject a short burst of hard-turn commands
-        // This simulates an attacker trying to drive the robot off course
-        // Exceeds the max bounds of (1.0 linear, 2.5 angular) to trigger Tier 1 Rogue Kinematics
-        std::uniform_real_distribution<double> linear_dist(-2.0, 3.0);
-        std::uniform_real_distribution<double> angular_dist(-4.0, 4.0);
-
-        for (int i = 0; i < burst_count_; ++i) {
-            auto msg = geometry_msgs::msg::Twist();
-            msg.linear.x  = linear_dist(gen_);
-            msg.angular.z = angular_dist(gen_);  // Random aggressive turn
-            pub_->publish(msg);
-            count_++;
-        }
-    }
-
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub_;
     rclcpp::TimerBase::SharedPtr timer_;
-    std::chrono::steady_clock::time_point start_time_;
-    double duration_;
-    int burst_count_;
-    size_t count_ = 0;
-    std::mt19937 gen_;
+    std::chrono::steady_clock::time_point start_;
+    double duration_sec_{4.0};
+    double linear_x_{3.5};
 };
 
-int main(int argc, char* argv[])
-{
+int main(int argc, char** argv) {
     rclcpp::init(argc, argv);
     rclcpp::spin(std::make_shared<RogueCmdNode>());
     rclcpp::shutdown();

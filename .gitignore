@@ -1,18 +1,33 @@
-# ROS 2 / colcon build & runtime artifacts
+# Build & packaging outputs
 build/
 install/
 log/
+cmake-build-*/
+firmware/*/build/
+firmware/*/managed_components/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/*/sdkconfig*.local
+firmware/*/sdkconfig.wifi*
+!firmware/*/sdkconfig.wifi.example
+platform/*/build/
+libs/*/build/
 
-# Runtime logs & scratch files
+# Runtime artifacts, keystores & logs
 *.log
-ids_audit.log
-network_model.bin
-rm.txt
-test.js
+*.csv
+*.bin
+*.elf
+*.vcd
+*.pcap
+sros2_keystore/
+agy.txt
 
-# Python / C++ / IDE
+# Editor / Python / OS
 __pycache__/
 *.pyc
 .vscode/
 .idea/
 *.swp
+*.swo
+.DS_Store

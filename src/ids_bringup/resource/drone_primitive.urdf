@@ -1,129 +1,22 @@
 <?xml version="1.0" ?>
 <robot name="cyber_drone">
-  <material name="black">
-    <color rgba="0.1 0.1 0.1 1.0"/>
-  </material>
-  <material name="neon_red">
-    <color rgba="1.0 0.0 0.0 1.0"/>
-  </material>
-  <material name="neon_cyan">
-    <color rgba="0.0 1.0 1.0 0.5"/>
-  </material>
-
+  <material name="black"><color rgba="0.1 0.1 0.1 1.0"/></material>
+  <material name="accent"><color rgba="0.1 0.7 1.0 0.9"/></material>
   <link name="base_link">
     <visual>
-      <geometry><box size="0.2 0.2 0.08"/></geometry>
+      <geometry><box size="0.3 0.3 0.1"/></geometry>
       <material name="black"/>
     </visual>
   </link>
-
-  <link name="arm1">
-    <visual>
-      <geometry><box size="0.3 0.02 0.02"/></geometry>
-      <origin xyz="0.15 0.15 0" rpy="0 0 0.785"/>
-      <material name="neon_red"/>
-    </visual>
-  </link>
-  <joint name="j_arm1" type="fixed">
-    <parent link="base_link"/>
-    <child link="arm1"/>
-  </joint>
-
-  <link name="rotor1">
-    <visual>
-      <geometry><cylinder radius="0.1" length="0.01"/></geometry>
-      <origin xyz="0.25 0.25 0.02" rpy="0 0 0"/>
-      <material name="neon_cyan"/>
-    </visual>
-  </link>
-  <joint name="j_rotor1" type="fixed">
-    <parent link="base_link"/>
-    <child link="rotor1"/>
-  </joint>
-
-  <link name="arm2">
-    <visual>
-      <geometry><box size="0.3 0.02 0.02"/></geometry>
-      <origin xyz="0.15 -0.15 0" rpy="0 0 -0.785"/>
-      <material name="neon_red"/>
-    </visual>
-  </link>
-  <joint name="j_arm2" type="fixed">
-    <parent link="base_link"/>
-    <child link="arm2"/>
-  </joint>
-
-  <link name="rotor2">
-    <visual>
-      <geometry><cylinder radius="0.1" length="0.01"/></geometry>
-      <origin xyz="0.25 -0.25 0.02" rpy="0 0 0"/>
-      <material name="neon_cyan"/>
-    </visual>
-  </link>
-  <joint name="j_rotor2" type="fixed">
-    <parent link="base_link"/>
-    <child link="rotor2"/>
-  </joint>
-
-  <link name="arm3">
-    <visual>
-      <geometry><box size="0.3 0.02 0.02"/></geometry>
-      <origin xyz="-0.15 0.15 0" rpy="0 0 -0.785"/>
-      <material name="neon_red"/>
-    </visual>
-  </link>
-  <joint name="j_arm3" type="fixed">
-    <parent link="base_link"/>
-    <child link="arm3"/>
-  </joint>
-
-  <link name="rotor3">
-    <visual>
-      <geometry><cylinder radius="0.1" length="0.01"/></geometry>
-      <origin xyz="-0.25 0.25 0.02" rpy="0 0 0"/>
-      <material name="neon_cyan"/>
-    </visual>
-  </link>
-  <joint name="j_rotor3" type="fixed">
-    <parent link="base_link"/>
-    <child link="rotor3"/>
-  </joint>
-
-  <link name="arm4">
-    <visual>
-      <geometry><box size="0.3 0.02 0.02"/></geometry>
-      <origin xyz="-0.15 -0.15 0" rpy="0 0 0.785"/>
-      <material name="neon_red"/>
-    </visual>
-  </link>
-  <joint name="j_arm4" type="fixed">
-    <parent link="base_link"/>
-    <child link="arm4"/>
-  </joint>
-
-  <link name="rotor4">
-    <visual>
-      <geometry><cylinder radius="0.1" length="0.01"/></geometry>
-      <origin xyz="-0.25 -0.25 0.02" rpy="0 0 0"/>
-      <material name="neon_cyan"/>
-    </visual>
-  </link>
-  <joint name="j_rotor4" type="fixed">
-    <parent link="base_link"/>
-    <child link="rotor4"/>
-  </joint>
-
-  <!-- LiDAR Sensor -->
   <link name="lidar_link">
     <visual>
-      <geometry><cylinder radius="0.05" length="0.05"/></geometry>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <material name="neon_red"/>
+      <geometry><cylinder radius="0.06" length="0.05"/></geometry>
+      <material name="accent"/>
     </visual>
   </link>
   <joint name="j_lidar" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="0 0 0.05" rpy="0 0 0"/>
+    <origin xyz="0 0 0.08" rpy="0 0 0"/>
   </joint>
 </robot>

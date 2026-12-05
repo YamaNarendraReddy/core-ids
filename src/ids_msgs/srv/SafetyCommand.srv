@@ -1,0 +1,7 @@
+string action       # ARM | ESTOP | REARM
+string auth_token
+string reason
+---
+bool accepted
+string current_state
+string message

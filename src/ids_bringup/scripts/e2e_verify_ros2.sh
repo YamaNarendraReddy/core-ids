@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WS_DIR="${1:-/home/indra/ids}"
+AUDIT_FILE="/tmp/ros2_e2e_audit.log"
+rm -f "$AUDIT_FILE"
+
+export ROS_DOMAIN_ID=77
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+
+set +u
+source /opt/ros/jazzy/setup.bash
+source "$WS_DIR/install/setup.bash"
+set -u
+
+cleanup() {
+  for p in ${PIDS:-}; do
+    kill -TERM "$p" 2>/dev/null || true
+  done
+  sleep 0.3
+  for p in ${PIDS:-}; do
+    kill -KILL "$p" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT INT TERM
+
+# Ensure no stale test instances occupy test ports
+pkill -f "[e]dge_udp_rx_port:=18891" 2>/dev/null || true
+pkill -f "[p]ort:=18080" 2>/dev/null || true
+sleep 0.3
+
+echo "[1/6] Starting IDS Core, Network Monitor, Patrol+Plant, and Hardened SOC Bridge..."
+"$WS_DIR/install/ids_core/lib/ids_core/ids_core_node" --ros-args \
+  -p audit_log_path:="$AUDIT_FILE" \
+  -p auth_token:="E2E-TOKEN" \
+  -p edge_udp_rx_port:=18891 \
+  -p edge_udp_tx_port:=18892 >/tmp/e2e_core.log 2>&1 &
+PIDS="$!"
+
+"$WS_DIR/install/ids_core/lib/ids_core/drone_patrol_node" >/tmp/e2e_patrol.log 2>&1 &
+PIDS="$PIDS $!"
+
+"$WS_DIR/install/ids_network/lib/ids_network/network_monitor_node" >/tmp/e2e_net.log 2>&1 &
+PIDS="$PIDS $!"
+
+"$WS_DIR/install/ids_dashboard/lib/ids_dashboard/dashboard_bridge" --ros-args -p port:=18080 >/tmp/e2e_dash.log 2>&1 &
+PIDS="$PIDS $!"
+
+sleep 2.0
+
+echo "[2/6] Verifying Hardened SOC HTTP server (no python http.server)..."
+curl -fsS http://127.0.0.1:18080/ | grep -q "CYBER-PHYSICAL IDS"
+curl -fsS http://127.0.0.1:18080/dashboard.js | grep -q "sendSafetyCmd"
+
+echo "[3/6] Verifying normal MONITORING state and /cmd_vel SafetyGate pass-through..."
+ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
+ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: true"
+
+echo "[4/6] Injecting Rogue Node + Kinematic Breach -> expecting SAFE_STOP & STO=false..."
+ros2 run ids_attacks rogue_cmd_node --ros-args -p duration_sec:=1.2 >/tmp/e2e_rogue.log 2>&1 || true
+sleep 0.5
+ros2 topic echo /ids/status --once | grep -q "state: SAFE_STOP"
+ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: false"
+
+echo "[5/6] Testing authenticated SafetyCommand service (reject bad token, accept E2E-TOKEN)..."
+ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \
+  "{action: 'REARM', auth_token: 'BAD', reason: 'test'}" | grep -qi "accepted=False"
+ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \
+  "{action: 'REARM', auth_token: 'E2E-TOKEN', reason: 'operator verified'}" | grep -qi "accepted=True"
+ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
+
+echo "[6/6] Injecting DoS flood + verifying Keyed HMAC Audit Ledger..."
+ros2 run ids_attacks dos_attack_node --ros-args -p frequency_hz:=250 -p duration_sec:=1.5 >/tmp/e2e_dos.log 2>&1 || true
+sleep 0.4
+"$WS_DIR/install/ids_core/lib/ids_core/verify_audit_log" "$AUDIT_FILE"
+
+echo "[Bonus] Verifying SROS2 Keystore & Enclave provisioning..."
+"$WS_DIR/install/ids_bringup/lib/ids_bringup/setup_sros2.sh" /tmp/test_sros2_keystore
+test -d /tmp/test_sros2_keystore/enclaves/ids_core
+rm -rf /tmp/test_sros2_keystore "$AUDIT_FILE"
+
+echo "✅ ROS 2 JAZZY END-TO-END VERIFICATION PASSED ALL CHECKS!"

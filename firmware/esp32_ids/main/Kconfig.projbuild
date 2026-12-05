@@ -1,0 +1,82 @@
+menu "IDS Firmware Configuration"
+
+    config IDS_PLATFORM_UAV
+        bool "Configure kinematic limits for UAV (6-DOF) instead of Ground AGV"
+        default n
+
+    config IDS_STO_GPIO
+        int "Safe Torque Off (STO) Active-High Actuator Enable GPIO"
+        range 0 48
+        default 4
+
+    config IDS_LED_GPIO
+        int "Alert Indicator GPIO"
+        range 0 48
+        default 2
+
+    config IDS_REQUIRE_HEARTBEAT
+        bool "Fail-closed SAFE_STOP if companion heartbeat times out"
+        default y
+
+    config IDS_HEARTBEAT_TIMEOUT_MS
+        int "Heartbeat watchdog timeout (ms)"
+        range 200 10000
+        default 1500
+
+    config IDS_UART_PORT
+        int "UART Port for WireFrame Bridge (0 = UART0 console/sim, 1 = UART1, 2 = UART2)"
+        range 0 2
+        default 0
+
+    config IDS_UART_BAUD
+        int "UART Baud Rate"
+        default 115200
+
+    config IDS_ALLOW_HEX_WIRE_CLI
+        bool "Accept HEX:<cobs_hex> ASCII lines on UART for automated esp32sim / HIL test injection"
+        default y
+
+    config IDS_ENABLE_TWAI
+        bool "Enable TWAI (CAN 2.0) Bus Monitor & Guard"
+        default n
+
+    config IDS_TWAI_TX_GPIO
+        int "TWAI TX GPIO"
+        depends on IDS_ENABLE_TWAI
+        default 5
+
+    config IDS_TWAI_RX_GPIO
+        int "TWAI RX GPIO"
+        depends on IDS_ENABLE_TWAI
+        default 4
+
+    config IDS_ENABLE_WIFI_UDP
+        bool "Enable WiFi Station + Authenticated UDP WireFrame Bridge"
+        default n
+
+    config IDS_WIFI_SSID
+        string "WiFi SSID"
+        depends on IDS_ENABLE_WIFI_UDP
+        default "ids-net"
+
+    config IDS_WIFI_PASSWORD
+        string "WiFi WPA2 Passphrase"
+        depends on IDS_ENABLE_WIFI_UDP
+        default "ids-pass-123"
+
+    config IDS_UDP_RX_PORT
+        int "UDP Listen Port for Incoming WireFrames"
+        depends on IDS_ENABLE_WIFI_UDP
+        default 8888
+
+    config IDS_UDP_TX_IP
+        string "Companion Gateway IPv4 for Signed Alerts/Status"
+        depends on IDS_ENABLE_WIFI_UDP
+        default "10.0.2.2"
+
+    config IDS_UDP_TX_PORT
+        int "Companion Gateway UDP Port"
+        depends on IDS_ENABLE_WIFI_UDP
+        default 8889
+
+endmenu

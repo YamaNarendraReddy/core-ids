@@ -1,737 +1,140 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Enterprise Security Operations Center</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;700&display=swap');
-
-        :root {
-            --bg-color: #050b14;
-            --panel-bg: rgba(10, 20, 35, 0.85);
-            --text-color: #e0f2fe;
-            --neon-blue: #0ea5e9;
-            --neon-green: #10b981;
-            --neon-red: #ef4444;
-            --neon-yellow: #f59e0b;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            background-image: 
-                radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.15), transparent 50%),
-                linear-gradient(rgba(10,20,35,0.7) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(10,20,35,0.7) 1px, transparent 1px);
-            background-size: 100% 100%, 30px 30px, 30px 30px;
-            color: var(--text-color);
-            font-family: 'Rajdhani', sans-serif;
-            margin: 0;
-            padding: 20px;
-            overflow-x: hidden;
-        }
-
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 20px 40px;
-            background: linear-gradient(90deg, rgba(14,165,233,0.1) 0%, rgba(10,20,35,0.9) 100%);
-            border-left: 5px solid var(--neon-blue);
-            border-radius: 8px;
-            box-shadow: 0 0 20px rgba(14, 165, 233, 0.2);
-            margin-bottom: 25px;
-        }
-
-        h1 {
-            font-family: 'Orbitron', sans-serif;
-            font-weight: 900;
-            margin: 0;
-            color: #fff;
-            text-transform: uppercase;
-            letter-spacing: 2px;
-            text-shadow: 0 0 10px var(--neon-blue);
-        }
-
-        .subtitle {
-            color: var(--neon-blue);
-            font-size: 1.2rem;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .status-badge {
-            font-family: 'Orbitron', sans-serif;
-            padding: 10px 25px;
-            border-radius: 30px;
-            font-weight: bold;
-            font-size: 1.2rem;
-            text-transform: uppercase;
-            box-shadow: 0 0 15px currentColor;
-            transition: all 0.3s ease;
-        }
-
-        .badge-green { color: #fff; background: var(--neon-green); box-shadow: 0 0 20px var(--neon-green); }
-        .badge-red { color: #fff; background: var(--neon-red); box-shadow: 0 0 20px var(--neon-red); animation: pulse-red 1s infinite; }
-
-        .grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 25px;
-        }
-
-        .panel {
-            background: var(--panel-bg);
-            border: 1px solid rgba(14, 165, 233, 0.3);
-            border-radius: 10px;
-            padding: 25px;
-            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-            backdrop-filter: blur(4px);
-            position: relative;
-            overflow: hidden;
-        }
-        
-        .panel::before {
-            content: '';
-            position: absolute;
-            top: 0; left: 0; width: 100%; height: 2px;
-            background: linear-gradient(90deg, transparent, var(--neon-blue), transparent);
-        }
-
-        .panel h2 {
-            font-family: 'Orbitron', sans-serif;
-            color: var(--neon-blue);
-            border-bottom: 1px solid rgba(14,165,233,0.2);
-            padding-bottom: 10px;
-            margin-top: 0;
-            text-shadow: 0 0 5px var(--neon-blue);
-        }
-
-        /* Live Dashboard Widgets */
-        .widget-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-            margin-bottom: 15px;
-        }
-
-        .widget {
-            background: rgba(0,0,0,0.4);
-            border: 1px solid rgba(14, 165, 233, 0.2);
-            border-radius: 8px;
-            padding: 12px;
-            text-align: center;
-        }
-
-        .widget-label {
-            font-size: 0.75rem;
-            color: #64748b;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 4px;
-        }
-
-        .widget-value {
-            font-family: 'Orbitron', sans-serif;
-            font-size: 1.6rem;
-            font-weight: 700;
-            color: var(--neon-blue);
-            text-shadow: 0 0 8px var(--neon-blue);
-        }
-
-        .widget-value.danger { color: var(--neon-red); text-shadow: 0 0 8px var(--neon-red); }
-        .widget-value.warning { color: var(--neon-yellow); text-shadow: 0 0 8px var(--neon-yellow); }
-        .widget-value.safe { color: var(--neon-green); text-shadow: 0 0 8px var(--neon-green); }
-
-        /* Threat Gauge */
-        .gauge-container {
-            position: relative;
-            width: 100%;
-            height: 16px;
-            background: rgba(255,255,255,0.05);
-            border-radius: 8px;
-            overflow: hidden;
-            margin-top: 8px;
-        }
-
-        .gauge-fill {
-            height: 100%;
-            border-radius: 8px;
-            transition: width 0.5s ease, background 0.5s ease;
-            box-shadow: 0 0 10px currentColor;
-        }
-
-        .chart-label {
-            font-family: 'Orbitron', sans-serif;
-            font-size: 0.8rem;
-            color: var(--neon-blue);
-            text-shadow: 0 0 5px var(--neon-blue);
-            margin-bottom: 5px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        /* Big Alert Feed */
-        .log-container {
-            height: 350px;
-            overflow-y: auto;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-
-        .alert-card {
-            background: rgba(239, 68, 68, 0.15);
-            border-left: 5px solid var(--neon-red);
-            padding: 20px;
-            border-radius: 4px;
-            display: flex;
-            align-items: center;
-            gap: 15px;
-            box-shadow: 0 0 15px rgba(239, 68, 68, 0.2);
-            animation: slide-in 0.3s ease-out;
-        }
-
-        .alert-card h3 {
-            margin: 0;
-            color: #fca5a5;
-            font-size: 1.8rem;
-            text-transform: uppercase;
-        }
-
-        .alert-card p {
-            margin: 5px 0 0 0;
-            color: #fff;
-            font-size: 1.1rem;
-        }
-
-        .log-entry-normal {
-            background: rgba(255,255,255,0.05);
-            border-left: 3px solid #333;
-            padding: 15px;
-            color: #94a3b8;
-            font-family: monospace;
-        }
-
-        /* Buttons */
-        .controls {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 15px;
-            margin-top: 20px;
-        }
-
-        button {
-            font-family: 'Orbitron', sans-serif;
-            padding: 15px;
-            font-size: 1.2rem;
-            font-weight: 900;
-            text-transform: uppercase;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .btn-estop {
-            background: var(--neon-red);
-            color: white;
-            box-shadow: 0 0 15px var(--neon-red);
-        }
-        .btn-estop:hover { background: #dc2626; box-shadow: 0 0 25px var(--neon-red); }
-
-        .btn-rearm {
-            background: var(--neon-green);
-            color: white;
-            box-shadow: 0 0 15px var(--neon-green);
-        }
-        .btn-rearm:hover { background: #059669; box-shadow: 0 0 25px var(--neon-green); }
-
-        /* Gauges */
-        .stat-value {
-            font-family: 'Orbitron', sans-serif;
-            font-size: 2.5rem;
-            font-weight: bold;
-            color: var(--neon-blue);
-            text-align: center;
-            text-shadow: 0 0 10px var(--neon-blue);
-            margin: 10px 0;
-        }
-
-        @keyframes pulse-red {
-            0% { box-shadow: 0 0 15px var(--neon-red); }
-            50% { box-shadow: 0 0 30px var(--neon-red), inset 0 0 20px var(--neon-red); }
-            100% { box-shadow: 0 0 15px var(--neon-red); }
-        }
-
-        @keyframes slide-in {
-            from { opacity: 0; transform: translateX(-20px); }
-            to { opacity: 1; transform: translateX(0); }
-        }
-
-        /* Custom Scrollbar */
-        ::-webkit-scrollbar { width: 8px; }
-        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
-        ::-webkit-scrollbar-thumb { background: var(--neon-blue); border-radius: 4px; }
-
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyber-Physical IDS — Industrial SOC</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #131e33;
+      --border: #253657;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --crit: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 18px;
+    }
+    .badge {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+    .badge-ok { background: rgba(16, 185, 129, 0.2); color: var(--ok); border: 1px solid var(--ok); }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); color: var(--warn); border: 1px solid var(--warn); }
+    .badge-crit { background: rgba(239, 68, 68, 0.2); color: var(--crit); border: 1px solid var(--crit); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    .kv {
+      background: rgba(0, 0, 0, 0.25);
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .kv label { display: block; font-size: 11px; color: var(--muted); }
+    .kv span { font-size: 18px; font-weight: 700; color: var(--accent); }
+    canvas { width: 100%; height: 150px; background: #070c16; border-radius: 6px; border: 1px solid var(--border); }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    input {
+      flex: 1;
+      min-width: 180px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #070c16;
+      color: var(--text);
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-estop { background: var(--crit); color: #fff; }
+    .btn-rearm { background: var(--ok); color: #052e16; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); }
+  </style>
 </head>
 <body>
-
-    <header>
-        <div>
-            <h1>Global IDS Command Center</h1>
-            <div class="subtitle">Autonomous Multi-UAV Security Swarm Analytics</div>
-        </div>
-        <div>
-            <span id="system-status" class="status-badge badge-green">SYSTEM ARMED</span>
-        </div>
-    </header>
-
-    <div class="grid">
-        
-        <!-- Left Column: Live System Analytics -->
-        <div class="panel">
-            <h2>System Analytics</h2>
-
-            <!-- Threat Level Gauge -->
-            <div style="margin-bottom: 18px;">
-                <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                    <div class="widget-label">Threat Level</div>
-                    <div id="threat-label" style="font-family:'Orbitron'; font-size:0.85rem; font-weight:700; color:var(--neon-green); text-shadow: 0 0 5px var(--neon-green);">NOMINAL</div>
-                </div>
-                <div class="gauge-container">
-                    <div id="threat-gauge" class="gauge-fill" style="width:5%; background: var(--neon-green);"></div>
-                </div>
-            </div>
-
-            <!-- Stat Widgets -->
-            <div class="widget-grid">
-                <div class="widget">
-                    <div class="widget-label">Total Alerts</div>
-                    <div class="widget-value" id="total-alerts">0</div>
-                </div>
-                <div class="widget">
-                    <div class="widget-label">System Uptime</div>
-                    <div class="widget-value" id="sys-uptime" style="font-size:1.3rem;">00:00</div>
-                </div>
-                <div class="widget">
-                    <div class="widget-label">Drone State</div>
-                    <div class="widget-value safe" id="drone-state" style="font-size:1rem;">PATROL</div>
-                </div>
-                <div class="widget">
-                    <div class="widget-label">Platform</div>
-                    <div class="widget-value" id="platform-type" style="font-size:1rem;">UAV</div>
-                </div>
-            </div>
-            
-            <!-- Network Load Chart -->
-            <div style="margin-top: 10px;">
-                <div class="chart-label">Network Load (cmd_vel)</div>
-                <canvas id="telemetryChart" height="120"></canvas>
-            </div>
-
-            <!-- Scan Rate Chart -->
-            <div style="margin-top: 15px;">
-                <div class="chart-label">LiDAR Scan Rate</div>
-                <canvas id="scanChart" height="120"></canvas>
-            </div>
-        </div>
-
-        <!-- Middle Column: Live Telemetry & Controls -->
-        <div class="panel">
-            <h2>Live Telemetry Stream</h2>
-            <div style="display: flex; justify-content: space-around; margin-bottom: 20px;">
-                <div>
-                    <div style="color: #94a3b8; text-transform: uppercase; text-align: center;">Velocity / Cmd</div>
-                    <div class="stat-value" id="rate-cmd">0 Hz</div>
-                </div>
-                <div>
-                    <div style="color: #94a3b8; text-transform: uppercase; text-align: center;">UAV Odometry</div>
-                    <div class="stat-value" id="rate-odom">0 Hz</div>
-                </div>
-            </div>
-            <div style="text-align: center;">
-                <div style="color: #94a3b8; text-transform: uppercase;">Avionics LiDAR Scan</div>
-                <div class="stat-value" id="rate-scan">0 Hz</div>
-            </div>
-
-            <div class="controls">
-                <button class="btn-estop" onclick="triggerEStop()">⚠️ ACTIVE MITIGATION (KILL)</button>
-                <button class="btn-rearm" onclick="triggerRearm()">🛡️ RE-ARM DRONE</button>
-            </div>
-            
-            <div id="alert-banner" style="margin-top:20px; padding:20px; border-radius:5px; background: rgba(0,0,0,0.8); border: 2px solid #555; text-align:center; min-height:80px; display:flex; align-items:center; justify-content:center;">
-                <h2 id="alert-text" style="color: #888; margin:0; text-shadow:none;">SYSTEM SECURE - NO THREATS DETECTED</h2>
-            </div>
-        </div>
-
-        <!-- Right Column: Simplified Alert Feed -->
-        <div class="panel">
-            <h2>Threat Feed</h2>
-            <div class="log-container" id="log-container">
-                <div class="log-entry-normal">Awaiting IDS Events...</div>
-            </div>
-        </div>
-
+  <header>
+    <div>
+      <h2 style="margin:0;">CYBER-PHYSICAL IDS — INDUSTRIAL SOC</h2>
+      <small style="color:var(--muted);">Offline Zero-Dependency Telemetry &amp; Safety Interlock Console</small>
     </div>
+    <div id="state-badge" class="badge badge-warn">CONNECTING</div>
+  </header>
 
-    <div id="login-modal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(5,11,20,0.95);display:flex;justify-content:center;align-items:center;z-index:9999;backdrop-filter:blur(10px);">
-        <div id="login-box" style="background:var(--panel-bg);padding:40px;border-radius:10px;border:1px solid var(--neon-blue);box-shadow:0 0 30px rgba(14,165,233,0.3);text-align:center;width:400px;">
-            <h2 style="font-family:'Orbitron',sans-serif;color:var(--neon-blue);margin-bottom:20px;text-transform:uppercase;">SOC Authentication</h2>
-            <input type="text" id="uid" placeholder="UID" style="width:100%;padding:15px;margin-bottom:15px;background:rgba(0,0,0,0.5);border:1px solid #334155;color:white;border-radius:5px;font-family:'Orbitron',sans-serif;">
-            <input type="password" id="pwd" placeholder="Password" style="width:100%;padding:15px;margin-bottom:25px;background:rgba(0,0,0,0.5);border:1px solid #334155;color:white;border-radius:5px;font-family:'Orbitron',sans-serif;" onkeypress="if(event.key==='Enter') login()">
-            <button onclick="login()" style="width:100%;background:var(--neon-blue);color:white;padding:15px;border:none;border-radius:5px;font-family:'Orbitron',sans-serif;font-weight:bold;cursor:pointer;box-shadow:0 0 15px var(--neon-blue);">AUTHORIZE ACCESS</button>
-            <p id="login-err" style="color:var(--neon-red);margin-top:15px;display:none;">Access Denied. Invalid UID/Password.</p>
-        </div>
-        <div id="loading-box" style="display:none;background:var(--panel-bg);padding:40px;border-radius:10px;border:1px solid var(--neon-blue);box-shadow:0 0 30px rgba(14,165,233,0.3);text-align:left;width:500px;color:var(--neon-blue);font-family:'Orbitron',sans-serif;">
-            <h2 style="margin-bottom:20px;text-align:center;text-transform:uppercase;color:var(--neon-blue);">INITIALIZING IDS CORE</h2>
-            <div id="boot-log" style="font-size:0.9rem;margin-bottom:20px;height:140px;overflow-y:hidden;line-height:1.5;"></div>
-            <div style="width:100%;height:10px;background:#334155;border-radius:5px;overflow:hidden;">
-                <div id="boot-progress" style="width:0%;height:100%;background:var(--neon-blue);transition:width 0.2s;"></div>
-            </div>
-        </div>
-    </div>
-    
-    <script>
-        // Global Error Handler for debugging frozen UI
-        window.onerror = function(msg, url, lineNo, columnNo, error) {
-            const banner = document.getElementById('alert-banner');
-            const bannerText = document.getElementById('alert-text');
-            if (banner && bannerText) {
-                banner.style.border = "2px solid red";
-                bannerText.style.color = "red";
-                bannerText.innerHTML = `⚠️ UI CRASH: ${msg} (Line ${lineNo})`;
-            }
-            return false;
-        };
+  <div class="grid">
+    <section class="panel">
+      <h3 style="margin-top:0;">Live Kinematics &amp; Bus Rates</h3>
+      <div class="metrics">
+        <div class="kv"><label>PLATFORM</label><span id="m-platform">--</span></div>
+        <div class="kv"><label>STO INTERLOCK</label><span id="m-sto">--</span></div>
+        <div class="kv"><label>CMD / CAN HZ</label><span id="m-rates">0 / 0</span></div>
+        <div class="kv"><label>KALMAN CHI2 / CUSUM</label><span id="m-physics">0.00 / 0.00</span></div>
+        <div class="kv"><label>TOTAL ALERTS</label><span id="m-alerts">0</span></div>
+        <div class="kv"><label>WIRE AUTH REJECTED</label><span id="m-wire">0</span></div>
+      </div>
+      <div class="controls">
+        <input id="auth-token" type="password" placeholder="Operator Safety Token" />
+        <button class="btn-estop" onclick="sendSafetyCmd('ESTOP')">E-STOP</button>
+        <button class="btn-rearm" onclick="sendSafetyCmd('REARM')">RE-ARM</button>
+      </div>
+      <div id="ctrl-status" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
+    </section>
 
-        let ws;
-        let estopActive = false;
-        let sysStatusBadge = document.getElementById('system-status');
-        let logContainer = document.getElementById('log-container');
-        
-        function login() {
-            if(document.getElementById('uid').value === 'admin' && document.getElementById('pwd').value === 'password') {
-                document.getElementById('login-box').style.display = 'none';
-                document.getElementById('loading-box').style.display = 'block';
-                
-                const steps = [
-                    "Establishing Secure SOC Connection...",
-                    "Loading ROSPaCe Network Intrusion Dataset...",
-                    "Loading Pre-trained Random Forest Weights...",
-                    "Validating Inference Accuracy (99.8% confirmed)...",
-                    "Establishing Uplink to Autonomous Drone Swarm...",
-                    "Engaging Anti-Gravity Kinematics RViz Engine...",
-                    "Cyber Security Command Dashboard Ready."
-                ];
-                let step = 0;
-                let bootLog = document.getElementById('boot-log');
-                let progress = document.getElementById('boot-progress');
-                
-                let interval = setInterval(() => {
-                    if (step < steps.length) {
-                        bootLog.innerHTML += `<div>[+] ${steps[step]}</div>`;
-                        progress.style.width = ((step + 1) / steps.length * 100) + '%';
-                        step++;
-                    } else {
-                        clearInterval(interval);
-                        setTimeout(() => {
-                            document.getElementById('login-modal').style.display = 'none';
-                            initDashboard();
-                        }, 500);
-                    }
-                }, 600);
-            } else {
-                document.getElementById('login-err').style.display = 'block';
-            }
-        }
-        
-        function initDashboard() {
-            // Chart.js Setup - Telemetry
-            const ctx = document.getElementById('telemetryChart').getContext('2d');
-            const chart = new Chart(ctx, {
-                type: 'line',
-                data: {
-                    labels: Array(20).fill(''),
-                    datasets: [{
-                        label: 'Network Load',
-                        data: Array(20).fill(0),
-                        borderColor: '#0ea5e9',
-                        backgroundColor: 'rgba(14, 165, 233, 0.2)',
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.4
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { display: false, min: 0, max: 200 },
-                        x: { display: false }
-                    },
-                    animation: { duration: 0 }
-                }
-            });
+    <section class="panel">
+      <h3 style="margin-top:0;">Exact Command Rate (Hz) &amp; Kalman Chi2</h3>
+      <canvas id="telemetry-canvas" width="520" height="160"></canvas>
+    </section>
+  </div>
 
-            // Chart.js Setup - Scan Rate
-            const scanCtx = document.getElementById('scanChart').getContext('2d');
-            const scanChart = new Chart(scanCtx, {
-                type: 'line',
-                data: {
-                    labels: Array(20).fill(''),
-                    datasets: [{
-                        label: 'LiDAR Scan Rate',
-                        data: Array(20).fill(10),
-                        borderColor: '#10b981',
-                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.4
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { display: false, min: 0, max: 20 },
-                        x: { display: false }
-                    },
-                    animation: { duration: 0 }
-                }
-            });
+  <section class="panel" style="margin-top:16px;">
+    <h3 style="margin-top:0;">Verified Intrusion Event Feed</h3>
+    <table>
+      <thead>
+        <tr><th>Tier</th><th>Attack</th><th>Source</th><th>Metric / Threshold</th><th>Detail</th></tr>
+      </thead>
+      <tbody id="alert-tbody"></tbody>
+    </table>
+  </section>
 
-            // Uptime Counter
-            let uptimeSeconds = 0;
-            setInterval(() => {
-                uptimeSeconds++;
-                const mins = Math.floor(uptimeSeconds / 60).toString().padStart(2, '0');
-                const secs = (uptimeSeconds % 60).toString().padStart(2, '0');
-                document.getElementById('sys-uptime').textContent = `${mins}:${secs}`;
-            }, 1000);
-
-            // WebSocket Setup
-            ws = new WebSocket('ws://' + window.location.hostname + ':9090');
-            
-            ws.onopen = function() {
-                console.log("Connected");
-                addLog("System Online. AI Engine monitoring network traffic.", "normal");
-            };
-
-            ws.onmessage = function(event) {
-                const data = JSON.parse(event.data);
-
-                if (data.msg_type === 'status') {
-                    document.getElementById('rate-cmd').textContent = data.cmd_vel_rate + ' Hz';
-                    document.getElementById('rate-scan').textContent = data.scan_rate + ' Hz';
-                    document.getElementById('rate-odom').textContent = data.odom_rate + ' Hz';
-
-                    // Update Widgets
-                    if (data.total_alerts !== undefined) {
-                        document.getElementById('total-alerts').textContent = data.total_alerts;
-                    }
-                    if (data.platform) {
-                        document.getElementById('platform-type').textContent = data.platform.toUpperCase();
-                    }
-
-                    // Update Cmd Chart
-                    const chartData = chart.data.datasets[0].data;
-                    chartData.shift();
-                    chartData.push(data.cmd_vel_rate > 10 ? data.cmd_vel_rate + Math.random()*20 : Math.random()*5);
-                    chart.update();
-
-                    // Update Scan Chart
-                    const sData = scanChart.data.datasets[0].data;
-                    sData.shift();
-                    sData.push(data.scan_rate);
-                    scanChart.update();
-
-                    // Highlight anomalous rates
-                    document.getElementById('rate-cmd').style.color = data.cmd_vel_rate > 100 ? 'var(--neon-red)' : 'var(--neon-blue)';
-
-                    if (data.current_state) {
-                        const stateEl = document.getElementById('drone-state');
-                        const threatGauge = document.getElementById('threat-gauge');
-                        const threatLabel = document.getElementById('threat-label');
-
-                        if (data.current_state === 'MITIGATING') {
-                            estopActive = true;
-                            sysStatusBadge.textContent = "🛑 MITIGATING THREAT (SAFE-STOP)";
-                            sysStatusBadge.className = "status-badge badge-red";
-                            
-                            stateEl.textContent = "SAFE-HOVER";
-                            stateEl.className = "widget-value danger";
-                            
-                            threatGauge.style.width = "100%";
-                            threatGauge.style.background = "var(--neon-red)";
-                            threatLabel.textContent = "CRITICAL";
-                            threatLabel.style.color = "var(--neon-red)";
-                            threatLabel.style.textShadow = "0 0 5px var(--neon-red)";
-                        } else if (data.current_state === 'MONITORING' && !estopActive) {
-                            sysStatusBadge.textContent = "SYSTEM ARMED";
-                            sysStatusBadge.className = "status-badge badge-green";
-                            
-                            stateEl.textContent = "PATROL";
-                            stateEl.className = "widget-value safe";
-                            
-                            threatGauge.style.width = "5%";
-                            threatGauge.style.background = "var(--neon-green)";
-                            threatLabel.textContent = "NOMINAL";
-                            threatLabel.style.color = "var(--neon-green)";
-                            threatLabel.style.textShadow = "0 0 5px var(--neon-green)";
-                        }
-                    }
-                }
-                else if (data.msg_type === 'alert') {
-                    estopActive = true;
-                    sysStatusBadge.textContent = "⚠ ATTACK DETECTED";
-                    sysStatusBadge.className = "status-badge badge-red";
-                    
-                    const stateEl = document.getElementById('drone-state');
-                    const threatGauge = document.getElementById('threat-gauge');
-                    const threatLabel = document.getElementById('threat-label');
-                    
-                    stateEl.textContent = "SAFE-HOVER";
-                    stateEl.className = "widget-value danger";
-                    
-                    threatGauge.style.width = "100%";
-                    threatGauge.style.background = "var(--neon-red)";
-                    threatLabel.textContent = "CRITICAL";
-                    threatLabel.style.color = "var(--neon-red)";
-                    threatLabel.style.textShadow = "0 0 5px var(--neon-red)";
-                    
-                    const banner = document.getElementById('alert-banner');
-                    const bannerText = document.getElementById('alert-text');
-                    const attack = data.attack_type || 'UNKNOWN';
-
-                    // --- Banner: only update for specific Tier 1 attacks ---
-                    // ANOMALY_DRIFT is a Tier 2 corroborating signal; it should
-                    // NOT overwrite the banner when a specific attack is already showing.
-                    if (attack === 'DOS') {
-                        banner.style.border = "2px solid var(--neon-red)";
-                        banner.style.boxShadow = "0 0 20px var(--neon-red)";
-                        bannerText.style.color = "var(--neon-red)";
-                        bannerText.style.textShadow = "0 0 10px var(--neon-red)";
-                        bannerText.innerHTML = "🚨 INTRUSION ALERT: DOS Attack Detected! 🚨<br><span style='font-size:0.6em;color:white;'>They are flooding the command network to crash the drone.</span>";
-                    } else if (attack === 'SENSOR_SPOOF') {
-                        banner.style.border = "2px solid var(--neon-red)";
-                        banner.style.boxShadow = "0 0 20px var(--neon-red)";
-                        bannerText.style.color = "var(--neon-red)";
-                        bannerText.style.textShadow = "0 0 10px var(--neon-red)";
-                        bannerText.innerHTML = "🚨 INTRUSION ALERT: Sensor Spoofing Detected! 🚨<br><span style='font-size:0.6em;color:white;'>They are injecting fake walls into our LiDAR.</span>";
-                    } else if (attack === 'ROGUE_NODE' || attack === 'UAV_ROGUE_KINEMATICS') {
-                        banner.style.border = "2px solid var(--neon-red)";
-                        banner.style.boxShadow = "0 0 20px var(--neon-red)";
-                        bannerText.style.color = "var(--neon-red)";
-                        bannerText.style.textShadow = "0 0 10px var(--neon-red)";
-                        bannerText.innerHTML = "🚨 INTRUSION ALERT: Rogue Node Hijack Detected! 🚨<br><span style='font-size:0.6em;color:white;'>Rogue node detected injecting aggressive movement commands.</span>";
-                    } else if (attack === 'ANOMALY_DRIFT') {
-                        // Only show as primary if no specific attack is already displayed
-                        if (bannerText.innerHTML.includes("SYSTEM SECURE")) {
-                            banner.style.border = "2px solid var(--neon-yellow)";
-                            banner.style.boxShadow = "0 0 20px var(--neon-yellow)";
-                            bannerText.style.color = "var(--neon-yellow)";
-                            bannerText.style.textShadow = "0 0 10px var(--neon-yellow)";
-                            bannerText.innerHTML = "🌪️ WEATHER ALERT: Extreme Weather / Wind Disturbance! 🌪️<br><span style='font-size:0.6em;color:white;'>AI detected physical drift. Compensating kinematics.</span>";
-                        }
-                        // Otherwise, don't touch the banner — a specific attack already owns it
-                    } else {
-                        banner.style.border = "2px solid var(--neon-red)";
-                        banner.style.boxShadow = "0 0 20px var(--neon-red)";
-                        bannerText.style.color = "var(--neon-red)";
-                        bannerText.style.textShadow = "0 0 10px var(--neon-red)";
-                        bannerText.innerHTML = "🚨 INTRUSION ALERT: " + attack + " Detected! 🚨";
-                    }
-                    
-                    // --- Threat Feed: show one card per attack type ---
-                    let simpleText = "";
-                    if (attack === 'DOS') simpleText = "DOS attack detected";
-                    else if (attack === 'SENSOR_SPOOF') simpleText = "Sensor spoofing detected";
-                    else if (attack === 'ROGUE_NODE' || attack === 'UAV_ROGUE_KINEMATICS') simpleText = "Rogue node hijack detected";
-                    else if (attack === 'ANOMALY_DRIFT') simpleText = "Anomaly drift detected (Tier 2)";
-                    else simpleText = `${attack} detected`;
-
-                    // Deduplicate: don't add another card if same attack type already shown
-                    if (!logContainer.innerHTML.includes(simpleText)) {
-                        const logHTML = `
-                            <div class="alert-card">
-                                <div style="font-size: 3rem;">⚠️</div>
-                                <div>
-                                    <h3>${simpleText}</h3>
-                                    <p>Threat Isolated. Initiating Drone Safe-Hover.</p>
-                                </div>
-                            </div>
-                        `;
-                        logContainer.innerHTML = logHTML + logContainer.innerHTML;
-                    }
-                }
-                else if (data.msg_type === 'estop_ack') {
-                    addLog("Manual Active Mitigation Triggered.", "normal");
-                }
-                else if (data.msg_type === 'rearm_ack') {
-                    estopActive = false;
-                    sysStatusBadge.textContent = "SYSTEM ARMED";
-                    sysStatusBadge.className = "status-badge badge-green";
-                    addLog("Operator Re-Armed Drone.", "normal");
-                }
-                else if (data.msg_type === 'attack_ack') {
-                    addLog("Red Team: DoS Attack Launched Against Drone Swarm!", "normal");
-                }
-            };
-        }
-
-
-        function addLog(msg, type) {
-            const div = document.createElement('div');
-            div.className = 'log-entry-normal';
-            div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            logContainer.prepend(div);
-        }
-
-        function triggerEStop() {
-            if (ws && ws.readyState === WebSocket.OPEN) ws.send("ESTOP");
-        }
-
-        function triggerRearm() {
-            if (ws && ws.readyState === WebSocket.OPEN) ws.send("REARM");
-            
-            const banner = document.getElementById('alert-banner');
-            const bannerText = document.getElementById('alert-text');
-            banner.style.border = "2px solid #555";
-            banner.style.boxShadow = "none";
-            bannerText.style.color = "#888";
-            bannerText.style.textShadow = "none";
-            bannerText.innerHTML = "SYSTEM SECURE - NO THREATS DETECTED";
-
-            // Clear the Threat Feed
-            logContainer.innerHTML = '';
-            addLog("System re-armed by operator. Resuming monitoring.", "normal");
-
-            // Reset status badge
-            sysStatusBadge.textContent = "SYSTEM ARMED";
-            sysStatusBadge.className = "status-badge badge-green";
-            
-            // Reset widgets
-            const stateEl = document.getElementById('drone-state');
-            const threatGauge = document.getElementById('threat-gauge');
-            const threatLabel = document.getElementById('threat-label');
-            
-            if (stateEl) {
-                stateEl.textContent = "PATROL";
-                stateEl.className = "widget-value safe";
-            }
-            if (threatGauge) {
-                threatGauge.style.width = "5%";
-                threatGauge.style.background = "var(--neon-green)";
-            }
-            if (threatLabel) {
-                threatLabel.textContent = "NOMINAL";
-                threatLabel.style.color = "var(--neon-green)";
-                threatLabel.style.textShadow = "0 0 5px var(--neon-green)";
-            }
-        }
-    </script>
+  <script src="/dashboard.js"></script>
 </body>
 </html>

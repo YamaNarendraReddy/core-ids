@@ -1,0 +1,125 @@
+name: Multi-Platform IDS Verification
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  core-and-linux-edge:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host toolchain & analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ g++-aarch64-linux-gnu cppcheck valgrind can-utils
+
+      - name: Portable Core ASan/UBSan Tests + Cppcheck + Benchmark
+        run: |
+          cmake -S libs/ids_core_embedded -B /tmp/build_ids_core_asan -DIDS_EMBEDDED_ENABLE_SANITIZERS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build /tmp/build_ids_core_asan -j"$(nproc)"
+          ctest --test-dir /tmp/build_ids_core_asan --output-on-failure
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 -I libs/ids_core_embedded/include libs/ids_core_embedded/src
+
+          cmake -S libs/ids_core_embedded -B /tmp/build_ids_core_rel -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/build_ids_core_rel -j"$(nproc)"
+          /tmp/build_ids_core_rel/tests/ids_benchmark
+
+      - name: Linux Edge Daemon CTest + Valgrind + Cppcheck + AArch64 Cross-Build
+        run: |
+          cmake -S platform/linux_edge_ids -B /tmp/build_linux_edge -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build /tmp/build_linux_edge -j"$(nproc)"
+          ctest --test-dir /tmp/build_linux_edge --output-on-failure
+          valgrind --leak-check=full --error-exitcode=1 /tmp/build_linux_edge/ids_edge_tests
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
+            -I platform/linux_edge_ids/include -I libs/ids_core_embedded/include \
+            platform/linux_edge_ids/src
+
+          cmake -S platform/linux_edge_ids -B /tmp/build_linux_edge_arm64 \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/build_linux_edge_arm64 -j"$(nproc)"
+
+  rpi3-baremetal-qemu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU & CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake qemu-system-arm xz-utils curl
+
+      - name: Cache & Install Arm GNU Toolchain (aarch64-none-elf)
+        uses: actions/cache@v4
+        id: cache-arm-gnu
+        with:
+          path: /tmp/arm-gnu-aarch64
+          key: arm-gnu-14.2-aarch64-none-elf
+
+      - name: Download aarch64-none-elf if cache missed
+        if: steps.cache-arm-gnu.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/arm-gnu-aarch64
+          curl -fsSL https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-elf.tar.xz \
+            | tar -xJ --strip-components=1 -C /tmp/arm-gnu-aarch64
+
+      - name: Build & Verify RPi3 Baremetal on qemu-system-aarch64 -M raspi3b
+        run: |
+          export PATH="/tmp/arm-gnu-aarch64/bin:$PATH"
+          cmake -S firmware/rpi3_baremetal -B /tmp/build_rpi3_bm \
+            -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DCMAKE_C_COMPILER=aarch64-none-elf-gcc \
+            -DCMAKE_CXX_COMPILER=aarch64-none-elf-g++ \
+            -DCMAKE_ASM_COMPILER=aarch64-none-elf-gcc
+          cmake --build /tmp/build_rpi3_bm -j"$(nproc)"
+          aarch64-none-elf-objcopy -O binary /tmp/build_rpi3_bm/rpi3_ids.elf /tmp/build_rpi3_bm/rpi3_ids.bin
+          ./firmware/rpi3_baremetal/verify_qemu_raspi3b.sh /tmp/build_rpi3_bm/rpi3_ids.bin
+
+  esp32-firmware:
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf:release-v5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ESP32 (UART + TWAI + WiFi UDP) and ESP32-S3 Targets
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd firmware/esp32_ids
+          idf.py -B /tmp/build_esp32s3 -D SDKCONFIG=/tmp/build_esp32s3/sdkconfig \
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3" set-target esp32s3
+          idf.py -B /tmp/build_esp32s3 -D SDKCONFIG=/tmp/build_esp32s3/sdkconfig build
+
+          cat > /tmp/sdkconfig.ci_all_tx <<'EOF'
+          CONFIG_IDS_ENABLE_TWAI=y
+          CONFIG_IDS_ENABLE_WIFI_UDP=y
+          EOF
+          idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig \
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32;/tmp/sdkconfig.ci_all_tx" set-target esp32
+          idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig build
+
+  ros2-jazzy:
+    runs-on: ubuntu-24.04
+    container:
+      image: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ROS 2 Jazzy IDS Dependencies
+        run: |
+          apt-get update
+          apt-get install -y curl procps python3-colcon-common-extensions \
+            ros-jazzy-rclcpp-lifecycle ros-jazzy-diagnostic-msgs \
+            ros-jazzy-visualization-msgs ros-jazzy-geometry-msgs \
+            ros-jazzy-nav-msgs ros-jazzy-sensor-msgs ros-jazzy-tf2-ros \
+            ros-jazzy-sros2 ros-jazzy-rmw-fastrtps-cpp
+
+      - name: Colcon Build, GTest & E2E + SROS2 Verification
+        run: |
+          set +u
+          source /opt/ros/jazzy/setup.bash
+          set -u
+          colcon build --symlink-install
+          colcon test --event-handlers console_direct+
+          colcon test-result --verbose
+          ./install/ids_bringup/lib/ids_bringup/e2e_verify_ros2.sh "$(pwd)"

@@ -1,7 +1,12 @@
-builtin_interfaces/Time timestamp
-int32 cmd_vel_rate        # msgs/sec
-int32 scan_rate           # msgs/sec  
-int32 odom_rate           # msgs/sec
-bool ids_active
-bool attack_detected
-string current_state      # MONITORING, ALERT, MITIGATING
+builtin_interfaces/Time stamp
+string state
+bool sto_allow_actuators
+uint32 cmd_vel_rate
+uint32 scan_rate
+uint32 odom_rate
+uint32 can_rate
+float64 kalman_chi2
+float64 cusum_score
+uint64 total_alerts
+uint64 wire_rejected
+string platform_type

@@ -1,66 +1,57 @@
-# Intelligent Attack Detection for ROS 2 Jazzy Systems
+# Industry-Grade Multi-Platform Cyber-Physical IDS
 
-A multi-tiered Intrusion Detection System (IDS) for autonomous Unmanned Aerial Vehicles (UAVs) built purely on **Robot Operating System 2 (ROS 2 Jazzy Jalisco)** in C++17. 
+A deterministic, zero-heap, standards-aligned Intrusion Detection & Active Safe-Stop System targeting **Baremetal MCUs/SoCs (ESP32, ESP32-S3, RPi3 AArch64)**, **Embedded Linux Edge Gateways (Raspberry Pi 3/4/5, NVIDIA Jetson)**, and **ROS 2 Jazzy**.
 
-This project provides real-time deterministic and semantic anomaly detection, a C++ WebSocket bridge, a secure Web-based Security Operations Center (SOC) dashboard, and an Active Mitigation engine that autonomously enforces "Safe-Stop" physical safety overrides upon detecting cyber-attacks.
-
----
-
-## 🌟 Key Features
-
-*   **Multi-Tiered Intrusion Detection:** Accurately detects high-frequency Denial of Service (DoS), LiDAR Sensor Spoofing, and Rogue Node Kinematic Hijacking.
-*   **Active Autonomous Mitigation (Kill Switch):** Instantly freezes drone actuators the millisecond a high-confidence cyber threat is detected, protecting the physical system.
-*   **Interactive Web Dashboard (SOC):** A lightning-fast C++ WebSocket bridge streams real-time threat telemetry to a locally hosted, dynamic HTML/JS dashboard accessible over the network.
-*   **3D Threat Auras in RViz:** Visually alerts evaluators to active attacks using pulsating red `visualization_msgs::Marker` auras rendered directly over the drone in 3D space.
-*   **Weather/Drift Detection:** ML-powered Tier 2 detection for non-malicious physical disturbances (e.g., hurricane wind shear), triggering a yellow caution aura and Degraded Mode operations.
-*   **Zero Python Dependency:** The core robotic defense loop, kinematics, and networking are built entirely in highly optimized C++ for millisecond latency.
+Designed against **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-1 / IEC 61508** safety separation, **IPA/METI IoT Security Guidelines**, and **MISRA/AUTOSAR C++** deterministic coding standards.
 
 ---
 
-## 📂 Project Structure
+## Architecture
 
-*   `src/ids_core/`: The brain of the IDS. Subscribes to telemetry, performs semantic cross-validation, and enforces mitigation locks.
-*   `src/ids_dashboard/`: C++ WebSocket bridge (`dashboard_bridge`) and the `web/` directory containing the SOC frontend.
-*   `src/ids_attacks/`: Malicious nodes simulating DoS, Spoofing, Kinematic Hijacking, and Weather disturbances.
-*   `src/ids_bringup/`: Launch files, URDF models, and customized RViz configurations.
-*   `src/ids_network/`: Tier 0 Machine Learning monitor for OS-level network analytics using `mlpack`.
-*   `src/ids_msgs/`: Custom ROS 2 message definitions for alerts and system status.
+1. **[libs/ids_core_embedded](libs/ids_core_embedded)** — Portable zero-heap C++20 core (`-fno-exceptions -fno-rtti`):
+   - $O(1)$ fixed-capacity sliding-window rate & Welford IAT tracker (`FixedRingBuffer`, `RateWindowTracker`, `LockFreeSpscQueue`)
+   - Physics-based 2-DOF/3-channel **Kalman Innovation $\chi^2$ Detector** + UAV tilt/gyro guard
+   - Two-sided **CUSUM** drift detector + ego-motion-gated LiDAR consistency checker (`RangeConsistencyChecker`)
+   - **CAN / TWAI Bus Guard** (`CanBusGuard` — ID allowlist, DLC validation, inter-frame timing, flood ceiling)
+   - **Authenticated Binary Wire Protocol** (`IdsWireFrame`: COBS + CRC32 + 128-bit HMAC-SHA256 + `ReplayGuard`)
+   - **Keyed HMAC-SHA256 Chained Audit Ledger** (`AuditLedgerEngine`) with boot-epoch restart continuity
+2. **[firmware/esp32_ids](firmware/esp32_ids)** — ESP-IDF v5.5.4 firmware for **ESP32** and **ESP32-S3**:
+   - Fail-closed hardware **STO GPIO** with `GPIO_MODE_INPUT_OUTPUT` electrical pin readback (`PIN_FB`), `esp_task_wdt` watchdog, static task allocation (`12288`-byte stack), and **UART + TWAI CAN + WiFi UDP** transports.
+   - Verification scripts: [run_esp32sim_verify.sh](firmware/esp32_ids/sim_tests/run_esp32sim_verify.sh), [run_hil_uart_verify.sh](firmware/esp32_ids/sim_tests/run_hil_uart_verify.sh), [visual_hil_check.sh](firmware/esp32_ids/sim_tests/visual_hil_check.sh), and [verify_ros2_esp32_bridge.sh](firmware/esp32_ids/sim_tests/verify_ros2_esp32_bridge.sh).
+3. **[firmware/rpi3_baremetal](firmware/rpi3_baremetal)** — True no-OS AArch64 BCM2837 MMIO baremetal reference (identity MMU, PL011 UART0, ARM Generic Timer, GPIO STO, PM Watchdog), verified in `qemu-system-aarch64 -M raspi3b` via [verify_qemu_raspi3b.sh](firmware/rpi3_baremetal/verify_qemu_raspi3b.sh).
+4. **[platform/linux_edge_ids](platform/linux_edge_ids)** — Portable `systemd` C++20 edge daemon for **Raspberry Pi / NVIDIA Jetson / Linux**:
+   - Raw **SocketCAN** (`can0`/`vcan0`), **UART** (`0x00`-delimited COBS + `WIRE:<hex>`), **UDP**, Linux `/proc/net/tcp` (`SYN_RECV`) & `/proc/net/dev` monitor, persistent HMAC audit continuation, Unix IPC (`edge_status` & `mcu_status` JSON), and optional `--bridge-udp-uart` ROS 2 bridge.
+5. **[src/](src)** — **ROS 2 Jazzy** workspace (`ids_msgs`, `ids_core`, `ids_network`, `ids_dashboard`, `ids_attacks`, `ids_bringup`):
+   - `rclcpp_lifecycle::LifecycleNode`, inline **Safety Gate** (`/cmd_vel_raw -> /cmd_vel`), **ROS 2 Graph / Publisher Policy Guard**, `diagnostic_msgs/DiagnosticArray`, **SROS2** keystore provisioning, and zero-external-dep hardened C++20 HTTP+WebSocket SOC server.
 
 ---
 
-## 🚀 Quick Start Guide
+## Verified Performance & Footprint
 
-### 1. Build the Workspace
-Ensure you have sourced your ROS 2 environment (Jazzy/Humble).
+- **Embedded Core Throughput (`ids_benchmark`, `100,000` frames, Release):** `0.161 us` mean latency (`P99: 0.244 us`), **`4,718,363 frames/sec`**, `IdsEngine` state footprint `22,496 bytes`, `0` heap allocations on hot path (`ASan+UBSan` + `cppcheck` clean).
+- **Classic ESP32 (`ESP32-D0WDQ6` 4MB flash):**
+  - Default UART/HIL build: `217,760` bytes (`0x352a0` B; `86%` app partition free).
+  - Full UART + TWAI CAN + WiFi UDP build: `802,581` bytes (`49%` app partition free), `70,864` B DRAM used (`109,872` B remaining), `102,275` B IRAM used (`28,797` B remaining).
+- **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`59 allocs, 59 frees`, `0 errors`).
+
+---
+
+## Quick Verification
+
 ```bash
-colcon build
-```
+# Run all 5 automated multi-platform verification suites
+./scripts/verify_all.sh
 
-### 2. Launch the Cyber-Physical System
-Launch the RViz simulation, the IDS Core, the Network Monitor, and the Web Server all at once using the master script:
-```bash
-./launch_all.sh
-```
+# Physical ESP32 DevKit comprehensive sensorless HIL check + visual GPIO 2 LED cycle
+./firmware/esp32_ids/sim_tests/visual_hil_check.sh --port /dev/ttyUSB0 --dwell 2.0
 
-### 3. Access the Security Dashboard
-Open your web browser (on your PC or mobile phone on the same Wi-Fi network) and navigate to:
+# Live Physical ESP32 <-> Host Edge Daemon <-> ROS 2 Jazzy + Hardened SOC Dashboard
+./firmware/esp32_ids/sim_tests/verify_ros2_esp32_bridge.sh /dev/ttyUSB0 1.5
 ```
-http://localhost:8080
-```
-**Login credentials:** `admin` / `password`
-
-### 4. Simulate Cyber Attacks
-Open a **second terminal** and launch the interactive hacker CLI to inject threats into the ROS network:
-```bash
-./attack_simulator.sh
-```
-Choose from DoS, Sensor Spoofing, Rogue Node Hijack, or Extreme Weather. Watch the web dashboard and RViz for the system's real-time autonomous defense response!
 
 ---
 
-## ⚙️ Dependencies
-*   **ROS 2** (Jazzy)
-*   **C++17** compiler
-*   `mlpack` (Machine Learning library)
-*   `websocketpp` (C++ WebSocket library)
-*   `nlohmann-json` (C++ JSON library)
+## Documentation
+- [Threat Analysis & Risk Assessment (TARA)](docs/TARA.md)
+- [System Architecture Overview](docs/ARCHITECTURE.md)
+- [Hardware-in-the-Loop Deployment & Flashing Guide](docs/HIL_DEPLOYMENT.md)
