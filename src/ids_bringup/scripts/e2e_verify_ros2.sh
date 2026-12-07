@@ -27,6 +27,47 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+dump_logs() {
+  echo "--- E2E failure; recent node logs ---" >&2
+  for f in /tmp/e2e_core.log /tmp/e2e_patrol.log /tmp/e2e_net.log \
+           /tmp/e2e_dash.log /tmp/e2e_rogue.log /tmp/e2e_dos.log; do
+    [[ -f "$f" ]] || continue
+    echo "=== $f ===" >&2
+    tail -40 "$f" >&2 || true
+  done
+}
+trap dump_logs ERR
+
+# ROS 2 graph discovery is asynchronous. CI runners are slower than a warm
+# local shell, so poll the graph instead of assuming a fixed sleep is enough.
+wait_for_topic() {
+  local topic="$1"
+  local timeout="${2:-30}"
+  local deadline=$((SECONDS + timeout))
+  while (( SECONDS < deadline )); do
+    if ros2 topic list -t 2>/dev/null | grep -q "^${topic} "; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "Timed out waiting for topic ${topic}" >&2
+  return 1
+}
+
+wait_for_service() {
+  local service="$1"
+  local timeout="${2:-30}"
+  local deadline=$((SECONDS + timeout))
+  while (( SECONDS < deadline )); do
+    if ros2 service list 2>/dev/null | grep -qx "${service}"; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "Timed out waiting for service ${service}" >&2
+  return 1
+}
+
 # Ensure no stale test instances occupy test ports
 pkill -f "[e]dge_udp_rx_port:=18891" 2>/dev/null || true
 pkill -f "[p]ort:=18080" 2>/dev/null || true
@@ -58,6 +99,7 @@ curl -fsS http://127.0.0.1:18080/ | grep -q "CYBER-PHYSICAL IDS"
 curl -fsS http://127.0.0.1:18080/dashboard.js | grep -q "sendSafetyCmd"
 
 echo "[3/6] Verifying normal MONITORING state and /cmd_vel SafetyGate pass-through..."
+wait_for_topic /ids/status
 ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
 ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: true"
 
@@ -68,6 +110,7 @@ ros2 topic echo /ids/status --once | grep -q "state: SAFE_STOP"
 ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: false"
 
 echo "[5/6] Testing authenticated SafetyCommand service (reject bad token, accept E2E-TOKEN)..."
+wait_for_service /ids/safety_command
 ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \
   "{action: 'REARM', auth_token: 'BAD', reason: 'test'}" | grep -qi "accepted=False"
 ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \

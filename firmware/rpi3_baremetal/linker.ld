@@ -32,6 +32,11 @@ SECTIONS
         __bss_end = .;
     }
 
+    /* newlib's libnosys _sbrk references these heap-boundary symbols. The
+     * firmware never allocates, but the linker must still resolve them. */
+    PROVIDE(end = .);
+    PROVIDE(_end = .);
+
     . = ALIGN(4096);
     _tt_l1 = .;
     . += 4096;

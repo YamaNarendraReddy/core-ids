@@ -59,6 +59,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: espressif/idf:release-v5.5
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
