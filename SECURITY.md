@@ -14,7 +14,7 @@
 Please report privately via one of:
 
 - GitHub Security Advisories for this repository ("Report a vulnerability"), or
-- Email the maintainers at the address listed in `CODEOWNERS`.
+- Email the maintainer at <y.narendrareddy@zohomail.in>.
 
 Include:
 

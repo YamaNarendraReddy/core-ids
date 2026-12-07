@@ -1,11 +1,11 @@
-# Default owners for everything in the repo.
-*       @ids-project/maintainers
+# Default owner for everything in the repo.
+*       @YamaNarendraReddy
 
 # Core safety/security code needs an additional review.
-/libs/ids_core_embedded/   @ids-project/security
-/platform/linux_edge_ids/   @ids-project/security
-/src/ids_core/              @ids-project/security
-/firmware/                  @ids-project/embedded
-/.github/workflows/         @ids-project/maintainers
-/SECURITY.md                @ids-project/security
-/docs/TARA.md               @ids-project/security
+/libs/ids_core_embedded/   @YamaNarendraReddy
+/platform/linux_edge_ids/   @YamaNarendraReddy
+/src/ids_core/              @YamaNarendraReddy
+/firmware/                  @YamaNarendraReddy
+/.github/workflows/         @YamaNarendraReddy
+/SECURITY.md                @YamaNarendraReddy
+/docs/TARA.md               @YamaNarendraReddy
