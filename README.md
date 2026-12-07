@@ -1,5 +1,7 @@
 # Industry-Grade Multi-Platform Cyber-Physical IDS
 
+English | [日本語](README.ja.md)
+
 A deterministic, zero-heap, standards-aligned Intrusion Detection & Active Safe-Stop System targeting **Baremetal MCUs/SoCs (ESP32, ESP32-S3, RPi3 AArch64)**, **Embedded Linux Edge Gateways (Raspberry Pi 3/4/5, NVIDIA Jetson)**, and **ROS 2 Jazzy**.
 
 Designed against **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-1 / IEC 61508** safety separation, **IPA/METI IoT Security Guidelines**, and **MISRA/AUTOSAR C++** deterministic coding standards.
