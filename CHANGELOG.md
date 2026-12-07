@@ -6,6 +6,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Nothing yet.
+
+## [2.0.0] - 2026-12-07
+
 ### Security
 - Bad-HMAC wire frames no longer force an immediate E-STOP. Authentication
   failures are counted and only escalate after a configurable threshold
@@ -59,6 +64,14 @@ and [Semantic Versioning](https://semver.org/).
 - Dashboard WebSocket control path adds `Origin`/CSWSH validation, CSP and
   frame-deny headers, bounded per-client TX queues, backpressure eviction,
   and a failed-auth cooldown.
+- Japanese translations of the README, TARA, and architecture overview
+  (`README.ja.md`, `docs/ja/`).
+- `scripts/run_hardware_hil.sh` wrapper for physical-board preflight, optional
+  flash, UART/visual HIL, ROS 2 bridge HIL, and timestamped evidence capture.
+- `scripts/verify_all.sh --suite <name>` selection with CI-friendly overrides
+  for ESP-IDF, esp32sim, the AArch64 toolchain prefix, and the ROS 2
+  container; `.github/workflows/ci.yml` now invokes that entry point for every
+  platform job on push/PR.
 
 ### Fixed
 - SocketCAN frames are timestamped from the kernel `SO_TIMESTAMP` and mapped
