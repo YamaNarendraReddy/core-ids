@@ -49,6 +49,22 @@ Run all sensorless hardware checks (`PIN_FB`, HMAC auth, anti-replay, overspeed,
 ./firmware/esp32_ids/sim_tests/verify_ros2_esp32_bridge.sh /dev/ttyUSB0 1.5
 ```
 
+Or use the hardware-run wrapper, which performs the serial/chip preflight, optionally
+builds and flashes the detected target, runs the UART and visual checks, and records
+logs in a timestamped evidence directory:
+
+```bash
+./scripts/run_hardware_hil.sh --preflight-only          # detect board + chip, no checks
+./scripts/run_hardware_hil.sh --port /dev/ttyUSB0       # UART + visual + ROS 2 bridge
+./scripts/run_hardware_hil.sh --port /dev/ttyUSB0 --flash --dwell 2.0
+./scripts/run_hardware_hil.sh --port /dev/ttyUSB0 --skip-ros2
+```
+
+The wrapper exits `2` when no board is attached or the chip cannot be identified,
+`1` when a check fails, and `3` when UART/visual passed but the ROS 2 bridge was
+skipped. Bench HIL images must keep `CONFIG_IDS_ALLOW_HEX_WIRE_CLI=y`; the production
+overlay in section 5.1 disables it deliberately.
+
 ---
 
 ## 2. Transport Links Between ESP32 and Raspberry Pi / Jetson (All 3 Supported)

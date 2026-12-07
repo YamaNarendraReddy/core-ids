@@ -18,15 +18,29 @@ LOG_FILE="/tmp/esp32sim_${TARGET}_console.log"
 VCD_FILE="/tmp/esp32sim_${TARGET}_sto.vcd"
 "$GEN_BIN" > "$SCRIPT_FILE"
 
-SIM_BIN="$HOME/.esp32sim/esp32sim"
-ROM_FILE="$HOME/.esp32sim/roms/esp32s3_rev0_rom.elf"
+SIM_HOME="${IDS_ESP32SIM_HOME:-$HOME/.esp32sim}"
+SIM_BIN="${IDS_ESP32SIM_BIN:-$SIM_HOME/esp32sim}"
+ROM_DIR="${IDS_ESP32SIM_ROM_DIR:-$SIM_HOME/roms}"
+ROM_FILE="$ROM_DIR/esp32s3_rev0_rom.elf"
 BOARD_ARG="--board none"
 CHIP_ARG="--chip s3"
 
+if [[ ! -x "$SIM_BIN" ]]; then
+  echo "[ERROR] esp32sim not found at $SIM_BIN" >&2
+  echo "        Set IDS_ESP32SIM_HOME or install esp32sim there." >&2
+  exit 1
+fi
+
 if [[ "$TARGET" == "esp32" ]]; then
-  ROM_FILE="$HOME/.esp32sim/roms/esp32_rev300_rom.elf"
+  ROM_FILE="$ROM_DIR/esp32_rev300_rom.elf"
   CHIP_ARG="--chip esp32"
   BOARD_ARG="--board none"
+fi
+
+if [[ ! -f "$ROM_FILE" ]]; then
+  echo "[ERROR] esp32sim mask ROM not found at $ROM_FILE" >&2
+  echo "        Run '$SIM_HOME/tools/fetch-rom-elfs.sh $ROM_DIR'." >&2
+  exit 1
 fi
 
 echo "Running $TARGET IDS verification on esp32sim..."

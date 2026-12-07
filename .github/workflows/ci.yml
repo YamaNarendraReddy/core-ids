@@ -5,46 +5,30 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
+# Every platform job invokes the same scripts/verify_all.sh entry point used
+# locally. Each job runs one suite so the heavy toolchains stay isolated.
 jobs:
   core-and-linux-edge:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
       - name: Install host toolchain & analysis tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-aarch64-linux-gnu cppcheck valgrind can-utils
+          sudo apt-get install -y cmake ninja-build g++ g++-aarch64-linux-gnu \
+            cppcheck valgrind can-utils
 
-      - name: Portable Core ASan/UBSan Tests + Cppcheck + Benchmark
-        run: |
-          cmake -S libs/ids_core_embedded -B /tmp/build_ids_core_asan -DIDS_EMBEDDED_ENABLE_SANITIZERS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build /tmp/build_ids_core_asan -j"$(nproc)"
-          ctest --test-dir /tmp/build_ids_core_asan --output-on-failure
-          cppcheck --enable=warning,performance,portability --error-exitcode=1 -I libs/ids_core_embedded/include libs/ids_core_embedded/src
-
-          cmake -S libs/ids_core_embedded -B /tmp/build_ids_core_rel -DCMAKE_BUILD_TYPE=Release
-          cmake --build /tmp/build_ids_core_rel -j"$(nproc)"
-          /tmp/build_ids_core_rel/tests/ids_benchmark
-
-      - name: Linux Edge Daemon CTest + Valgrind + Cppcheck + AArch64 Cross-Build
-        run: |
-          cmake -S platform/linux_edge_ids -B /tmp/build_linux_edge -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build /tmp/build_linux_edge -j"$(nproc)"
-          ctest --test-dir /tmp/build_linux_edge --output-on-failure
-          valgrind --leak-check=full --error-exitcode=1 /tmp/build_linux_edge/ids_edge_tests
-          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
-            -I platform/linux_edge_ids/include -I libs/ids_core_embedded/include \
-            platform/linux_edge_ids/src
-
-          cmake -S platform/linux_edge_ids -B /tmp/build_linux_edge_arm64 \
-            -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake -DCMAKE_BUILD_TYPE=Release
-          cmake --build /tmp/build_linux_edge_arm64 -j"$(nproc)"
+      - name: verify_all.sh --suite core,edge
+        run: ./scripts/verify_all.sh --suite core,edge
 
   rpi3-baremetal-qemu:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
       - name: Install QEMU & CMake
         run: |
           sudo apt-get update
@@ -64,18 +48,12 @@ jobs:
           curl -fsSL https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-elf.tar.xz \
             | tar -xJ --strip-components=1 -C /tmp/arm-gnu-aarch64
 
-      - name: Build & Verify RPi3 Baremetal on qemu-system-aarch64 -M raspi3b
+      - name: verify_all.sh --suite rpi3
+        env:
+          IDS_AARCH64_PREFIX: aarch64-none-elf-
         run: |
           export PATH="/tmp/arm-gnu-aarch64/bin:$PATH"
-          cmake -S firmware/rpi3_baremetal -B /tmp/build_rpi3_bm \
-            -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
-            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-            -DCMAKE_C_COMPILER=aarch64-none-elf-gcc \
-            -DCMAKE_CXX_COMPILER=aarch64-none-elf-g++ \
-            -DCMAKE_ASM_COMPILER=aarch64-none-elf-gcc
-          cmake --build /tmp/build_rpi3_bm -j"$(nproc)"
-          aarch64-none-elf-objcopy -O binary /tmp/build_rpi3_bm/rpi3_ids.elf /tmp/build_rpi3_bm/rpi3_ids.bin
-          ./firmware/rpi3_baremetal/verify_qemu_raspi3b.sh /tmp/build_rpi3_bm/rpi3_ids.bin
+          ./scripts/verify_all.sh --suite rpi3
 
   esp32-firmware:
     runs-on: ubuntu-24.04
@@ -83,21 +61,48 @@ jobs:
       image: espressif/idf:release-v5.5
     steps:
       - uses: actions/checkout@v4
-      - name: Build ESP32 (UART + TWAI + WiFi UDP) and ESP32-S3 Targets
+
+      - name: Install host tools for the portable vector generator
+        run: |
+          if ! command -v g++ >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || \
+             ! command -v curl >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y g++ cmake curl xz-utils tar
+          fi
+
+      - name: Install esp32sim v0.4.0 + pinned mask ROMs
+        run: |
+          set -euo pipefail
+          SIM_HOME="$HOME/.esp32sim"
+          mkdir -p "$SIM_HOME"
+          cd /tmp
+          curl -fsSL -o esp32sim-0.4.0-linux-x86_64.tar.gz \
+            https://github.com/mikroverk/esp32sim/releases/download/v0.4.0/esp32sim-0.4.0-linux-x86_64.tar.gz
+          curl -fsSL -o esp32sim-0.4.0-SHA256SUMS.txt \
+            https://github.com/mikroverk/esp32sim/releases/download/v0.4.0/esp32sim-0.4.0-SHA256SUMS.txt
+          grep 'esp32sim-0.4.0-linux-x86_64.tar.gz' esp32sim-0.4.0-SHA256SUMS.txt \
+            | sha256sum -c -
+          tar -xzf esp32sim-0.4.0-linux-x86_64.tar.gz --strip-components=1 -C "$SIM_HOME"
+          "$SIM_HOME/tools/fetch-rom-elfs.sh" "$SIM_HOME/roms"
+
+      - name: verify_all.sh --suite esp32 (build + esp32sim attacks)
+        run: |
+          export IDS_IDF_ROOT="${IDF_PATH:-/opt/esp/idf}"
+          export IDS_ESP32SIM_HOME="$HOME/.esp32sim"
+          ./scripts/verify_all.sh --suite esp32
+
+      - name: Extra ESP32 all-transports build (UART + TWAI + WiFi UDP)
         run: |
           . "$IDF_PATH/export.sh"
           cd firmware/esp32_ids
-          idf.py -B /tmp/build_esp32s3 -D SDKCONFIG=/tmp/build_esp32s3/sdkconfig \
-            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3" set-target esp32s3
-          idf.py -B /tmp/build_esp32s3 -D SDKCONFIG=/tmp/build_esp32s3/sdkconfig build
-
           cat > /tmp/sdkconfig.ci_all_tx <<'EOF'
           CONFIG_IDS_ENABLE_TWAI=y
           CONFIG_IDS_ENABLE_WIFI_UDP=y
           EOF
-          idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig \
-            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32;/tmp/sdkconfig.ci_all_tx" set-target esp32
-          idf.py -B /tmp/build_esp32 -D SDKCONFIG=/tmp/build_esp32/sdkconfig build
+          idf.py -B /tmp/build_esp32_all -D SDKCONFIG=/tmp/build_esp32_all/sdkconfig \
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32;/tmp/sdkconfig.ci_all_tx" \
+            set-target esp32
+          idf.py -B /tmp/build_esp32_all -D SDKCONFIG=/tmp/build_esp32_all/sdkconfig build
 
   ros2-jazzy:
     runs-on: ubuntu-24.04
@@ -105,7 +110,8 @@ jobs:
       image: ros:jazzy-ros-base
     steps:
       - uses: actions/checkout@v4
-      - name: Install ROS 2 Jazzy IDS Dependencies
+
+      - name: Install ROS 2 Jazzy IDS dependencies
         run: |
           apt-get update
           apt-get install -y curl procps python3-colcon-common-extensions \
@@ -114,12 +120,16 @@ jobs:
             ros-jazzy-nav-msgs ros-jazzy-sensor-msgs ros-jazzy-tf2-ros \
             ros-jazzy-sros2 ros-jazzy-rmw-fastrtps-cpp
 
-      - name: Colcon Build, GTest & E2E + SROS2 Verification
+      - name: verify_all.sh --suite ros2 (colcon test + E2E + SROS2)
+        run: ./scripts/verify_all.sh --suite ros2
+
+  verify-all:
+    needs: [core-and-linux-edge, rpi3-baremetal-qemu, esp32-firmware, ros2-jazzy]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All verify_all.sh suites passed
         run: |
-          set +u
-          source /opt/ros/jazzy/setup.bash
-          set -u
-          colcon build --symlink-install
-          colcon test --event-handlers console_direct+
-          colcon test-result --verbose
-          ./install/ids_bringup/lib/ids_bringup/e2e_verify_ros2.sh "$(pwd)"
+          echo "core-and-linux-edge: ${{ needs.core-and-linux-edge.result }}"
+          echo "rpi3-baremetal-qemu: ${{ needs.rpi3-baremetal-qemu.result }}"
+          echo "esp32-firmware: ${{ needs.esp32-firmware.result }}"
+          echo "ros2-jazzy: ${{ needs.ros2-jazzy.result }}"
