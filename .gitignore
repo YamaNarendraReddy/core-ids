@@ -16,6 +16,8 @@ libs/*/build/
 # Runtime artifacts, keystores & logs
 *.log
 *.csv
+# Source-controlled partition table for the ESP32 firmware build.
+!firmware/esp32_ids/partitions.csv
 *.bin
 *.elf
 *.vcd
