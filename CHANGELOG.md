@@ -9,6 +9,20 @@ and [Semantic Versioning](https://semver.org/).
 ### Added
 - Nothing yet.
 
+## [2.0.1] - 2026-12-07
+
+### Fixed
+- CI: ESP-IDF container steps now run under bash; the image's default `sh`
+  (dash) rejects `set -o pipefail`.
+- CI: track `firmware/esp32_ids/partitions.csv` again. A broad `*.csv` ignore
+  rule had kept it out of clean checkouts, so the firmware build failed with a
+  missing partition table.
+- RPi3 baremetal: define the newlib `end`/`_end` heap-boundary symbols so the
+  ARM GNU `aarch64-none-elf` toolchain links with `--specs=nosys.specs`.
+- ROS 2 E2E: poll for `/ids/status` and `/ids/safety_command` before use and
+  dump node logs on failure, removing a cold-start graph-discovery race on CI
+  runners.
+
 ## [2.0.0] - 2026-12-07
 
 ### Security
