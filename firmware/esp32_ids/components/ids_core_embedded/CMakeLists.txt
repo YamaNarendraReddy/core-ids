@@ -10,6 +10,11 @@ idf_component_register(
         "../../../../libs/ids_core_embedded/include"
 )
 
+target_compile_definitions(${COMPONENT_LIB} PUBLIC
+    IDS_AUDIT_RING_CAP=8
+    IDS_ENABLE_LIDAR=0
+)
+
 target_compile_options(${COMPONENT_LIB} PRIVATE
     -std=gnu++20
     -Wall

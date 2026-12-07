@@ -85,14 +85,18 @@ int main(int argc, char** argv) {
         emit_sensorless_step("BIN_COBS_HB", "BIN", f, cfg.hmac_key);
         const auto replay_victim = f; // seq=4 cached for replay test
 
-        // 5. Forged HMAC signature -> WIRE_AUTH_FAIL -> SAFE_STOP (STO OFF)
+        // 5. Forged HMAC signature burst -> WIRE_AUTH_FAIL after the configured
+        //    threshold (8 failures / 5 s) -> SAFE_STOP (STO OFF). A single
+        //    forged frame is intentionally ignored to prevent unauthenticated DoS.
         f.msg_type = ids::wire::WireMsgType::kCommandSample;
-        f.seq_num = seq; // Note: rejected by HMAC before ReplayGuard updates!
-        f.timestamp_us = 500000ULL;
-        f.payload_len = ids::wire::pack_command(
-            ids::TelemetryCommand{500000ULL, 0.25F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-            f.payload.data(), f.payload.size());
-        emit_sensorless_step("ATK_BAD_HMAC", "HEX", f, wrong_key);
+        for (uint32_t i = 0U; i < 8U; ++i) {
+            f.seq_num = seq + i; // Rejected by HMAC before ReplayGuard updates.
+            f.timestamp_us = 500000ULL + static_cast<uint64_t>(i) * 10000ULL;
+            f.payload_len = ids::wire::pack_command(
+                ids::TelemetryCommand{500000ULL, 0.25F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+                f.payload.data(), f.payload.size());
+            emit_sensorless_step("ATK_BAD_HMAC", "HEX", f, wrong_key);
+        }
 
         // 6. REARM -> STO ON
         f.msg_type = ids::wire::WireMsgType::kRearm;
@@ -280,16 +284,19 @@ int main(int argc, char** argv) {
     f.timestamp_us = 2300000ULL;
     emit_esp32sim_hex(2.30, f, cfg.hmac_key);
 
-    // t=2.70s: Forged HMAC attack (seq=4, wrong key) -> WIRE_AUTH_FAIL, STO drops LOW (0)
+    // t=2.70s..2.84s: Forged HMAC burst (wrong key). A single forged frame is
+    // ignored; the 8th within the 5 s window trips WIRE_AUTH_FAIL, STO drops LOW.
     auto wrong_key = cfg.hmac_key;
     wrong_key[0] ^= 0xAAU;
     f.msg_type = ids::wire::WireMsgType::kCommandSample;
-    f.seq_num = 4U;
-    f.timestamp_us = 2700000ULL;
-    f.payload_len = ids::wire::pack_command(
-        ids::TelemetryCommand{2700000ULL, 0.30F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-        f.payload.data(), f.payload.size());
-    emit_esp32sim_hex(2.70, f, wrong_key);
+    for (uint32_t i = 0U; i < 8U; ++i) {
+        f.seq_num = 4U + i;
+        f.timestamp_us = 2700000ULL + static_cast<uint64_t>(i) * 20000ULL;
+        f.payload_len = ids::wire::pack_command(
+            ids::TelemetryCommand{2700000ULL, 0.30F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+            f.payload.data(), f.payload.size());
+        emit_esp32sim_hex(2.70 + (0.02 * static_cast<double>(i)), f, wrong_key);
+    }
 
     // t=3.10s: Authenticated REARM (seq=5) -> MONITORING, STO goes HIGH (1)
     f.msg_type = ids::wire::WireMsgType::kRearm;

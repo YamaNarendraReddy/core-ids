@@ -16,6 +16,7 @@ bool CanTransport::init(ids::IdsEngine& engine) noexcept {
         static_cast<gpio_num_t>(CONFIG_IDS_TWAI_TX_GPIO),
         static_cast<gpio_num_t>(CONFIG_IDS_TWAI_RX_GPIO),
         TWAI_MODE_NORMAL);
+    g_config.rx_queue_len = 32; // Absorbs 500kbps burst frames cleanly between 10ms RT ticks
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
     twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
@@ -28,13 +29,9 @@ bool CanTransport::init(ids::IdsEngine& engine) noexcept {
         return false;
     }
 
-    // Default industrial robot CAN allowlist
-    (void)engine.can_guard().add_rule(ids::CanRule{0x101U, 8U, false, 5000U, 0U});  // Motion cmd
-    (void)engine.can_guard().add_rule(ids::CanRule{0x201U, 8U, false, 5000U, 0U});  // Wheel odom
-    (void)engine.can_guard().add_rule(ids::CanRule{0x301U, 8U, false, 2000U, 0U});  // IMU
-
+    (void)engine;
     ready_ = true;
-    ESP_LOGI("ids_twai", "TWAI CAN IDS ready (500kbps, TX=%d RX=%d)",
+    ESP_LOGI("ids_twai", "TWAI CAN IDS ready (500kbps, RXQ=32, TX=%d RX=%d)",
              CONFIG_IDS_TWAI_TX_GPIO, CONFIG_IDS_TWAI_RX_GPIO);
     return true;
 #else
@@ -48,6 +45,37 @@ void CanTransport::poll(ids::IdsEngine& engine, uint64_t now_us) noexcept {
     if (!ready_) {
         return;
     }
+    twai_status_info_t status{};
+    if (twai_get_status_info(&status) == ESP_OK) {
+        if (status.state == TWAI_STATE_BUS_OFF) {
+            if (!bus_off_reported_) {
+                bus_off_reported_ = true;
+                engine.trigger_security_estop(now_us,
+                                              ids::AttackType::kCanFlood,
+                                              ids::DetectionTier::kTier0NetworkBus,
+                                              "twai_hw",
+                                              "TWAI controller entered BUS_OFF state -> SAFE_STOP");
+            }
+            (void)twai_initiate_recovery();
+        } else if (status.state == TWAI_STATE_STOPPED && bus_off_reported_) {
+            if (twai_start() == ESP_OK) {
+                bus_off_reported_ = false;
+            }
+        } else if (status.state == TWAI_STATE_RUNNING) {
+            bus_off_reported_ = false;
+        }
+
+        if (status.rx_missed_count > last_rx_missed_ || status.rx_overrun_count > last_rx_overrun_) {
+            last_rx_missed_ = status.rx_missed_count;
+            last_rx_overrun_ = status.rx_overrun_count;
+            engine.trigger_security_estop(now_us,
+                                          ids::AttackType::kCanFlood,
+                                          ids::DetectionTier::kTier0NetworkBus,
+                                          "twai_hw",
+                                          "TWAI RX FIFO overflow/missed frame burst -> SAFE_STOP");
+        }
+    }
+
     twai_message_t msg{};
     while (twai_receive(&msg, 0) == ESP_OK) {
         ids::CanFrame cf{};
@@ -65,11 +93,12 @@ void CanTransport::poll(ids::IdsEngine& engine, uint64_t now_us) noexcept {
 #endif
 }
 
-void CanTransport::publish_alert(const ids::DetectionEvent& ev) noexcept {
+void CanTransport::publish_alert(const ids::DetectionEvent& ev, uint64_t now_us) noexcept {
 #if CONFIG_IDS_ENABLE_TWAI
-    if (!ready_) {
-        return;
+    if (!ready_ || (now_us > last_alert_tx_us_ && (now_us - last_alert_tx_us_) < 50000ULL)) {
+        return; // Max 20 Hz alert broadcast prevents CAN TX self-flood
     }
+    last_alert_tx_us_ = now_us;
     twai_message_t tx{};
     tx.identifier = 0x180U; // High-priority IDS alert frame
     tx.data_length_code = 8U;
@@ -85,6 +114,7 @@ void CanTransport::publish_alert(const ids::DetectionEvent& ev) noexcept {
     (void)twai_transmit(&tx, 0);
 #else
     (void)ev;
+    (void)now_us;
 #endif
 }
 

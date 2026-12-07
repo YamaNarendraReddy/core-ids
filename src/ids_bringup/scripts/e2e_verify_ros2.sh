@@ -3,7 +3,10 @@ set -euo pipefail
 
 WS_DIR="${1:-/home/indra/ids}"
 AUDIT_FILE="/tmp/ros2_e2e_audit.log"
-rm -f "$AUDIT_FILE"
+KEY_FILE="/tmp/e2e_master.key"
+rm -f "$AUDIT_FILE" "$KEY_FILE"
+printf '%s' '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
 
 export ROS_DOMAIN_ID=77
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
@@ -33,6 +36,8 @@ echo "[1/6] Starting IDS Core, Network Monitor, Patrol+Plant, and Hardened SOC B
 "$WS_DIR/install/ids_core/lib/ids_core/ids_core_node" --ros-args \
   -p audit_log_path:="$AUDIT_FILE" \
   -p auth_token:="E2E-TOKEN" \
+  -p hmac_key_file:="$KEY_FILE" \
+  -p strict_keys:=true \
   -p edge_udp_rx_port:=18891 \
   -p edge_udp_tx_port:=18892 >/tmp/e2e_core.log 2>&1 &
 PIDS="$!"
@@ -72,11 +77,41 @@ ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
 echo "[6/6] Injecting DoS flood + verifying Keyed HMAC Audit Ledger..."
 ros2 run ids_attacks dos_attack_node --ros-args -p frequency_hz:=250 -p duration_sec:=1.5 >/tmp/e2e_dos.log 2>&1 || true
 sleep 0.4
-"$WS_DIR/install/ids_core/lib/ids_core/verify_audit_log" "$AUDIT_FILE"
+"$WS_DIR/install/ids_core/lib/ids_core/verify_audit_log" --key-file "$KEY_FILE" --strict-keys "$AUDIT_FILE"
 
-echo "[Bonus] Verifying SROS2 Keystore & Enclave provisioning..."
+echo "[Bonus] Verifying SROS2 Keystore, Signed Governance/Permissions & Enforced DDS-Security Execution..."
 "$WS_DIR/install/ids_bringup/lib/ids_bringup/setup_sros2.sh" /tmp/test_sros2_keystore
-test -d /tmp/test_sros2_keystore/enclaves/ids_core
-rm -rf /tmp/test_sros2_keystore "$AUDIT_FILE"
+test -f /tmp/test_sros2_keystore/enclaves/ids_core/permissions.p7s
+test -f /tmp/test_sros2_keystore/enclaves/ids_core/governance.p7s
+test -f /tmp/test_sros2_keystore/enclaves/drone_patrol/permissions.p7s
+
+ROS_SECURITY_KEYSTORE=/tmp/test_sros2_keystore \
+ROS_SECURITY_ENABLE=true \
+ROS_SECURITY_STRATEGY=Enforce \
+  "$WS_DIR/install/ids_core/lib/ids_core/ids_core_node" --ros-args --enclave /ids_core \
+    -p audit_log_path:=/tmp/e2e_sros2_audit.log \
+    -p auth_token:="E2E-TOKEN" \
+    -p hmac_key_file:="$KEY_FILE" \
+    -p strict_keys:=true \
+    -p enforce_publisher_policy:=false \
+    -p edge_udp_rx_port:=18893 \
+    -p edge_udp_tx_port:=18894 >/tmp/e2e_sros2_core.log 2>&1 &
+SROS_CORE_PID="$!"
+
+ROS_SECURITY_KEYSTORE=/tmp/test_sros2_keystore \
+ROS_SECURITY_ENABLE=true \
+ROS_SECURITY_STRATEGY=Enforce \
+  "$WS_DIR/install/ids_dashboard/lib/ids_dashboard/dashboard_bridge" --ros-args --enclave /ids_dashboard \
+    -p port:=18081 >/tmp/e2e_sros2_dash.log 2>&1 &
+SROS_DASH_PID="$!"
+
+sleep 1.4
+curl -fsS http://127.0.0.1:18081/ | grep -q "CYBER-PHYSICAL IDS"
+kill -TERM "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
+wait "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
+grep -q "Found security directory: /tmp/test_sros2_keystore/enclaves/ids_core" /tmp/e2e_sros2_core.log
+grep -q "IDS Lifecycle ACTIVE" /tmp/e2e_sros2_core.log
+grep -q "Found security directory: /tmp/test_sros2_keystore/enclaves/ids_dashboard" /tmp/e2e_sros2_dash.log
+rm -rf /tmp/test_sros2_keystore "$AUDIT_FILE" /tmp/e2e_sros2_audit.log /tmp/e2e_sros2_core.log /tmp/e2e_sros2_dash.log
 
 echo "✅ ROS 2 JAZZY END-TO-END VERIFICATION PASSED ALL CHECKS!"

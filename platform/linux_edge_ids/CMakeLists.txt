@@ -23,11 +23,18 @@ target_include_directories(ids_edge_lib PUBLIC
     ../../libs/ids_core_embedded/include
 )
 target_link_libraries(ids_edge_lib PUBLIC ids_core_embedded pthread)
-target_compile_options(ids_edge_lib PRIVATE -Wall -Wextra -Werror -Wpedantic -Wconversion -Wshadow)
+target_compile_options(ids_edge_lib PRIVATE
+    -Wall -Wextra -Werror -Wpedantic -Wconversion -Wshadow
+    -fstack-protector-strong -fstack-clash-protection
+    $<$<CONFIG:Release>:-D_FORTIFY_SOURCE=2>)
 
 add_executable(ids_edge_daemon src/main.cpp)
 target_link_libraries(ids_edge_daemon PRIVATE ids_edge_lib)
 target_compile_options(ids_edge_daemon PRIVATE -Wall -Wextra -Werror -Wpedantic)
+target_compile_options(ids_edge_daemon PRIVATE -fstack-protector-strong)
+target_link_options(ids_edge_daemon PRIVATE
+    $<$<CONFIG:Release>:-Wl,-z,relro,-z,now>
+    $<$<CONFIG:Release>:-pie>)
 
 if(IDS_EDGE_BUILD_TESTS)
     enable_testing()

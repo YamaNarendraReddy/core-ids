@@ -1,0 +1,35 @@
+# Production hardening overlay for ESP32 / ESP32-S3 IDS firmware.
+#
+# Usage (do not use the plain `sdkconfig.defaults*` set for production):
+#   idf.py -B build_prod \
+#     -D SDKCONFIG=build_prod/sdkconfig \
+#     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.production.defaults" \
+#     set-target esp32s3
+#
+# Secure boot v2 and flash encryption are intentionally NOT enabled here:
+# they require an offline signing key, eFuse provisioning, and a recovery
+# plan. Enable them explicitly in menuconfig and burn the eFuses only after
+# reading docs/HIL_DEPLOYMENT.md section 5.1. Losing the signing key bricks
+# the fleet.
+
+# Fail closed if no per-device master key is provisioned in NVS.
+CONFIG_IDS_STRICT_NVS_KEY=y
+
+# Bench-only ASCII HEX frame injection must be absent from production images.
+CONFIG_IDS_ALLOW_HEX_WIRE_CLI=n
+
+# Persist the audit-chain index/HMAC tail so the ledger cannot be silently
+# truncated across resets.
+CONFIG_IDS_NVS_PERSIST_AUDIT_TAIL=y
+
+# Heartbeat / watchdog must remain fail closed.
+CONFIG_IDS_REQUIRE_HEARTBEAT=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Keep the RTOS configuration deterministic and allocation-free in the hot path.
+CONFIG_COMPILER_CXX_EXCEPTIONS=n
+CONFIG_COMPILER_CXX_RTTI=n
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_SUPPORT_STATIC_ALLOCATION=y

@@ -7,7 +7,9 @@
 #include <arpa/inet.h>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 IDS_TEST(proc_net_tcp_syn_recv_and_dev_flood) {
@@ -173,6 +175,102 @@ IDS_TEST(high_rate_can_burst_preserves_unbroken_audit_chain) {
     IDS_ASSERT_TRUE(ids_edge::PersistentAuditLog::verify_file(log_path, cfg.hmac_key, verified, err));
     IDS_ASSERT_EQ(verified, 100ULL);
     std::remove(log_path.c_str());
+}
+
+IDS_TEST(master_key_provisioning_and_hkdf_separation) {
+    const std::string key_path = "/tmp/test_ids_master.key";
+    {
+        std::ofstream f(key_path);
+        f << "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n";
+    }
+    // Strict mode requires 0600 key files.
+    (void)::chmod(key_path.c_str(), 0600);
+
+    ids::IdsConfig cfg{};
+    std::string src;
+    std::string err;
+    IDS_ASSERT_TRUE(ids_edge::load_configured_master_key(key_path, cfg, true, src, err));
+    IDS_ASSERT_FALSE(cfg.using_default_key());
+    IDS_ASSERT_TRUE(cfg.has_separate_audit_key);
+    IDS_ASSERT_TRUE(cfg.hmac_key != cfg.effective_audit_key());
+
+    ids::IdsConfig strict_empty{};
+    IDS_ASSERT_FALSE(ids_edge::load_configured_master_key("", strict_empty, true, src, err));
+
+    std::remove(key_path.c_str());
+}
+
+IDS_TEST(audit_partial_tail_repaired_and_truncation_detected) {
+    const std::string log_path = "/tmp/test_edge_audit_tail.log";
+    const std::string ckpt_path = log_path + ".ckpt";
+    std::remove(log_path.c_str());
+    std::remove(ckpt_path.c_str());
+
+    const ids::IdsConfig cfg{};
+    auto append_event = [](ids::IdsEngine& engine, uint64_t ts, const char* detail) {
+        ids::DetectionEvent ev{};
+        ev.timestamp_us = ts;
+        ev.attack_type = ids::AttackType::kDosRate;
+        ev.tier = ids::DetectionTier::kTier1Deterministic;
+        ev.severity = ids::Severity::kCritical;
+        ev.confidence = 0.99F;
+        ids::copy_cstr(ev.source.data(), ev.source.size(), "/cmd_vel");
+        ids::copy_cstr(ev.detail.data(), ev.detail.size(), detail);
+        (void)engine.audit_ledger().append(ev);
+    };
+
+    {
+        ids::IdsEngine engine(cfg, 1U);
+        ids_edge::PersistentAuditLog audit(log_path, cfg.hmac_key);
+        uint32_t epoch = 0U;
+        IDS_ASSERT_TRUE(audit.open_and_seed(engine.audit_ledger(), epoch));
+        append_event(engine, 100000ULL, "record one");
+        append_event(engine, 200000ULL, "record two");
+        append_event(engine, 300000ULL, "record three");
+    }
+
+    // Simulate a power loss mid-append: a partial final record without a newline.
+    {
+        std::ofstream f(log_path, std::ios::out | std::ios::app);
+        f << "IDX=99|EPOCH=2|TS_US=1";
+    }
+    {
+        ids::IdsEngine engine(cfg, 1U);
+        ids_edge::PersistentAuditLog audit(log_path, cfg.hmac_key);
+        uint32_t epoch = 0U;
+        IDS_ASSERT_TRUE(audit.open_and_seed(engine.audit_ledger(), epoch));
+        IDS_ASSERT_EQ(epoch, 2U);
+        audit.flush();
+    }
+    uint64_t verified = 0U;
+    std::string err;
+    IDS_ASSERT_TRUE(ids_edge::PersistentAuditLog::verify_file(log_path, cfg.hmac_key, verified, err));
+    IDS_ASSERT_EQ(verified, 3ULL);
+
+    // Drop one complete, previously durable record. The checkpoint must catch it.
+    {
+        std::string data;
+        {
+            std::ifstream in(log_path, std::ios::binary);
+            data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        if (!data.empty() && data.back() == '\n') {
+            data.pop_back();
+        }
+        const auto prev = data.rfind('\n');
+        data.erase(prev == std::string::npos ? 0U : prev + 1U);
+        std::ofstream out(log_path, std::ios::binary | std::ios::trunc);
+        out.write(data.data(), static_cast<std::streamsize>(data.size()));
+    }
+    {
+        ids::IdsEngine engine(cfg, 1U);
+        ids_edge::PersistentAuditLog audit(log_path, cfg.hmac_key);
+        uint32_t epoch = 0U;
+        IDS_ASSERT_FALSE(audit.open_and_seed(engine.audit_ledger(), epoch));
+    }
+
+    std::remove(log_path.c_str());
+    std::remove(ckpt_path.c_str());
 }
 
 int main() { return ids::test::run_all(); }

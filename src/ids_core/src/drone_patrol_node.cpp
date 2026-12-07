@@ -27,7 +27,8 @@ private:
     rclcpp::TimerBase::SharedPtr timer_;
 };
 
-// Physics Plant Simulator — subscribes STRICTLY to Safety-Gated /cmd_vel (no backdoor status reads!).
+// Physics Plant Simulator — subscribes ONLY to the IDS Safety-Gated private
+// /cmd_vel_safe topic (no direct /cmd_vel backdoor).
 class DroneKinematicsSim : public rclcpp::Node {
 public:
     DroneKinematicsSim() : Node("drone_kinematics_sim") {
@@ -37,7 +38,7 @@ public:
         tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(this);
 
         cmd_sub_ = create_subscription<geometry_msgs::msg::Twist>(
-            "/cmd_vel", 10,
+            "/cmd_vel_safe", 10,
             [this](const geometry_msgs::msg::Twist::SharedPtr msg) {
                 target_vx_ = msg->linear.x;
                 target_wz_ = msg->angular.z;

@@ -14,6 +14,14 @@ menu "IDS Firmware Configuration"
         range 0 48
         default 2
 
+    config IDS_STRICT_NVS_KEY
+        bool "Require provisioned NVS master HMAC key (fail closed if default dev key)"
+        default n
+
+    config IDS_NVS_PERSIST_AUDIT_TAIL
+        bool "Persist audit chain index/HMAC tail across reboots in NVS (blackbox mode)"
+        default n
+
     config IDS_REQUIRE_HEARTBEAT
         bool "Fail-closed SAFE_STOP if companion heartbeat times out"
         default y
@@ -57,12 +65,12 @@ menu "IDS Firmware Configuration"
     config IDS_WIFI_SSID
         string "WiFi SSID"
         depends on IDS_ENABLE_WIFI_UDP
-        default "ids-net"
+        default ""
 
     config IDS_WIFI_PASSWORD
         string "WiFi WPA2 Passphrase"
         depends on IDS_ENABLE_WIFI_UDP
-        default "ids-pass-123"
+        default ""
 
     config IDS_UDP_RX_PORT
         int "UDP Listen Port for Incoming WireFrames"

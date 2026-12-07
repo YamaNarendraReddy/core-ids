@@ -10,9 +10,14 @@ ids_core_node:
     auto_mitigate: true
     require_heartbeat: false
     enforce_publisher_policy: true
+    enforce_gid_pinning: true
     allowed_cmd_publishers: "drone_patrol_node,teleop_twist_keyboard"
     allowed_scan_publishers: "drone_kinematics_sim,gz_bridge,rplidar_node"
     audit_log_path: "ids_audit.log"
+    hmac_key_file: ""
+    strict_keys: true
+    auth_token: ""
+    can_rules_csv: ""
     edge_udp_rx_port: 8889
     edge_udp_tx_ip: "127.0.0.1"
     edge_udp_tx_port: 8888

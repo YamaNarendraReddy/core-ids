@@ -16,13 +16,13 @@ Designed against **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-1 / IEC 61508
    - **Authenticated Binary Wire Protocol** (`IdsWireFrame`: COBS + CRC32 + 128-bit HMAC-SHA256 + `ReplayGuard`)
    - **Keyed HMAC-SHA256 Chained Audit Ledger** (`AuditLedgerEngine`) with boot-epoch restart continuity
 2. **[firmware/esp32_ids](firmware/esp32_ids)** — ESP-IDF v5.5.4 firmware for **ESP32** and **ESP32-S3**:
-   - Fail-closed hardware **STO GPIO** with `GPIO_MODE_INPUT_OUTPUT` electrical pin readback (`PIN_FB`), `esp_task_wdt` watchdog, static task allocation (`12288`-byte stack), and **UART + TWAI CAN + WiFi UDP** transports.
+   - Fail-closed hardware **STO GPIO** with `GPIO_MODE_INPUT_OUTPUT` electrical pin readback (`PIN_FB`), `esp_task_wdt` watchdog, static task allocation (`24576`-byte stack, sized from high-water-mark telemetry), and **UART + TWAI CAN + WiFi UDP** transports.
    - Verification scripts: [run_esp32sim_verify.sh](firmware/esp32_ids/sim_tests/run_esp32sim_verify.sh), [run_hil_uart_verify.sh](firmware/esp32_ids/sim_tests/run_hil_uart_verify.sh), [visual_hil_check.sh](firmware/esp32_ids/sim_tests/visual_hil_check.sh), and [verify_ros2_esp32_bridge.sh](firmware/esp32_ids/sim_tests/verify_ros2_esp32_bridge.sh).
 3. **[firmware/rpi3_baremetal](firmware/rpi3_baremetal)** — True no-OS AArch64 BCM2837 MMIO baremetal reference (identity MMU, PL011 UART0, ARM Generic Timer, GPIO STO, PM Watchdog), verified in `qemu-system-aarch64 -M raspi3b` via [verify_qemu_raspi3b.sh](firmware/rpi3_baremetal/verify_qemu_raspi3b.sh).
 4. **[platform/linux_edge_ids](platform/linux_edge_ids)** — Portable `systemd` C++20 edge daemon for **Raspberry Pi / NVIDIA Jetson / Linux**:
    - Raw **SocketCAN** (`can0`/`vcan0`), **UART** (`0x00`-delimited COBS + `WIRE:<hex>`), **UDP**, Linux `/proc/net/tcp` (`SYN_RECV`) & `/proc/net/dev` monitor, persistent HMAC audit continuation, Unix IPC (`edge_status` & `mcu_status` JSON), and optional `--bridge-udp-uart` ROS 2 bridge.
 5. **[src/](src)** — **ROS 2 Jazzy** workspace (`ids_msgs`, `ids_core`, `ids_network`, `ids_dashboard`, `ids_attacks`, `ids_bringup`):
-   - `rclcpp_lifecycle::LifecycleNode`, inline **Safety Gate** (`/cmd_vel_raw -> /cmd_vel`), **ROS 2 Graph / Publisher Policy Guard**, `diagnostic_msgs/DiagnosticArray`, **SROS2** keystore provisioning, and zero-external-dep hardened C++20 HTTP+WebSocket SOC server.
+   - `rclcpp_lifecycle::LifecycleNode`, inline **Safety Gate** (`/cmd_vel_raw -> /cmd_vel_safe`, with the plant consuming only the gated topic), **ROS 2 Graph / Publisher GID Policy Guard**, `diagnostic_msgs/DiagnosticArray`, **SROS2** signed permissions provisioning, and zero-external-dep hardened C++20 HTTP+WebSocket SOC server.
 
 ---
 

@@ -42,7 +42,8 @@ enum class AttackType : uint8_t {
     kWireReplay = 13U,
     kWatchdogTimeout = 14U,
     kRoguePublisher = 15U,
-    kNetworkSynFlood = 16U
+    kNetworkSynFlood = 16U,
+    kHardwareFault = 17U
 };
 
 enum class Severity : uint8_t {
@@ -109,6 +110,12 @@ struct DetectionEvent {
     std::array<char, kMaxDetailLen> detail{};
 };
 
+inline constexpr std::array<uint8_t, kHmacKeyBytes> kDefaultDevHmacKey{
+    0x49U, 0x44U, 0x53U, 0x2DU, 0x4BU, 0x45U, 0x59U, 0x2DU,
+    0x32U, 0x30U, 0x32U, 0x36U, 0x2DU, 0x50U, 0x52U, 0x4FU,
+    0x44U, 0x2DU, 0x4AU, 0x50U, 0x2DU, 0x52U, 0x4FU, 0x42U,
+    0x4FU, 0x54U, 0x49U, 0x43U, 0x53U, 0x2DU, 0x30U, 0x31U};
+
 struct IdsConfig {
     PlatformKind platform{PlatformKind::kGroundAgv};
     uint32_t dos_rate_hz{100U};
@@ -128,11 +135,32 @@ struct IdsConfig {
     uint64_t heartbeat_timeout_us{1500000U}; // 1.5s fail-closed watchdog
     bool auto_mitigate{true};
     bool require_heartbeat{false};
-    std::array<uint8_t, kHmacKeyBytes> hmac_key{
-        0x49U, 0x44U, 0x53U, 0x2DU, 0x4BU, 0x45U, 0x59U, 0x2DU,
-        0x32U, 0x30U, 0x32U, 0x36U, 0x2DU, 0x50U, 0x52U, 0x4FU,
-        0x44U, 0x2DU, 0x4AU, 0x50U, 0x2DU, 0x52U, 0x4FU, 0x42U,
-        0x4FU, 0x54U, 0x49U, 0x43U, 0x53U, 0x2DU, 0x30U, 0x31U};
+    bool allow_default_dev_key{true};
+    bool has_separate_audit_key{false};
+    bool encrypt_wire_tx{false};
+    bool require_wire_aead{false};
+    // Security: bad-HMAC frames are counted but do NOT stop the system
+    // until this many failures occur within wire_auth_window_us.
+    uint32_t wire_auth_fail_threshold{8U};
+    uint64_t wire_auth_window_us{5000000ULL};
+    // Development/simulation fallback key; call apply_master_key() from NVS/keyfile in production.
+    std::array<uint8_t, kHmacKeyBytes> hmac_key{kDefaultDevHmacKey};
+    std::array<uint8_t, kHmacKeyBytes> audit_hmac_key{};
+    std::array<uint8_t, kHmacKeyBytes> aead_key{kDefaultDevHmacKey};
+
+    [[nodiscard]] bool using_default_key() const noexcept {
+        return hmac_key == kDefaultDevHmacKey;
+    }
+
+    [[nodiscard]] const std::array<uint8_t, kHmacKeyBytes>& effective_audit_key() const noexcept {
+        return has_separate_audit_key ? audit_hmac_key : hmac_key;
+    }
+
+    [[nodiscard]] const std::array<uint8_t, kHmacKeyBytes>& effective_aead_key() const noexcept {
+        return aead_key;
+    }
+
+    void apply_master_key(const std::array<uint8_t, kHmacKeyBytes>& master_key) noexcept;
 };
 
 struct EngineSnapshot {

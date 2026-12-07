@@ -1,4 +1,5 @@
 #include "ids_core/ids_lifecycle_node.hpp"
+#include "ids_embedded/can_guard.hpp"
 #include "ids_embedded/sha256_hmac.hpp"
 
 #include <algorithm>
@@ -45,9 +46,13 @@ IDSCoreLifecycleNode::IDSCoreLifecycleNode(const rclcpp::NodeOptions& options)
     declare_parameter("require_heartbeat", false);
     declare_parameter("audit_log_path", std::string("ids_audit.log"));
     declare_parameter("enforce_publisher_policy", true);
+    declare_parameter("enforce_gid_pinning", true);
     declare_parameter("allowed_cmd_publishers", std::string("drone_patrol_node,teleop_twist_keyboard"));
     declare_parameter("allowed_scan_publishers", std::string("drone_kinematics_sim,gz_bridge,rplidar_node"));
-    declare_parameter("auth_token", std::string("IDS-JP-2026-AUTH"));
+    declare_parameter("auth_token", std::string(""));
+    declare_parameter("hmac_key_file", std::string(""));
+    declare_parameter("strict_keys", true);
+    declare_parameter("can_rules_csv", std::string(""));
     declare_parameter("edge_udp_rx_port", 8889);
     declare_parameter("edge_udp_tx_ip", std::string("127.0.0.1"));
     declare_parameter("edge_udp_tx_port", 8888);
@@ -78,8 +83,24 @@ CallbackReturn IDSCoreLifecycleNode::on_configure(const rclcpp_lifecycle::State&
     cfg.require_heartbeat = get_parameter("require_heartbeat").as_bool();
 
     enforce_publisher_policy_ = get_parameter("enforce_publisher_policy").as_bool();
+    enforce_gid_pinning_ = get_parameter("enforce_gid_pinning").as_bool();
     split_csv_into_set(get_parameter("allowed_cmd_publishers").as_string(), allowed_cmd_publishers_);
     split_csv_into_set(get_parameter("allowed_scan_publishers").as_string(), allowed_scan_publishers_);
+    pinned_gids_.clear();
+
+    const bool strict_keys = get_parameter("strict_keys").as_bool();
+    const auto hmac_key_file = get_parameter("hmac_key_file").as_string();
+    std::string key_src;
+    std::string key_err;
+    if (!ids_edge::load_configured_master_key(hmac_key_file, cfg, strict_keys, key_src, key_err)) {
+        RCLCPP_ERROR(get_logger(), "HMAC key provisioning failed: %s", key_err.c_str());
+        return CallbackReturn::FAILURE;
+    }
+    if (key_src == "DEV_DEFAULT") {
+        RCLCPP_WARN(get_logger(), "Using dev/simulation default HMAC key (set hmac_key_file or IDS_HMAC_KEY_HEX in production)");
+    } else if (key_src == "KEY_FILE_WEAK_PERMS") {
+        RCLCPP_WARN(get_logger(), "HMAC key file has group/world permissions — recommend chmod 600");
+    }
 
     auth_token_ = get_parameter("auth_token").as_string();
     if (const char* env_tok = std::getenv("IDS_SAFETY_TOKEN")) {
@@ -87,16 +108,24 @@ CallbackReturn IDSCoreLifecycleNode::on_configure(const rclcpp_lifecycle::State&
             auth_token_ = env_tok;
         }
     }
-
+    if (auth_token_.empty()) {
+        RCLCPP_ERROR(get_logger(), "Refusing empty auth_token — fail closed");
+        return CallbackReturn::FAILURE;
+    }
+    engine_.set_local_node_id(0x0001U);
     engine_.configure(cfg);
     engine_.reset(1U);
-    (void)engine_.can_guard().add_rule(ids::CanRule{0x101U, 8U, false, 5000U, 0U});
-    (void)engine_.can_guard().add_rule(ids::CanRule{0x201U, 8U, false, 5000U, 0U});
-    (void)engine_.can_guard().add_rule(ids::CanRule{0x301U, 8U, false, 2000U, 0U});
-    (void)engine_.can_guard().add_rule(ids::CanRule{0x180U, 8U, false, 0U, 0U});
+    // If a strict-key operator explicitly runs with the dev default key, keep
+    // remote ARM/REARM unable to re-enable actuators until a real key is set.
+    engine_.set_key_provisioned(!strict_keys || key_src != "DEV_DEFAULT");
+    ids::load_default_can_rules(engine_.can_guard());
+    const auto can_rules_csv = get_parameter("can_rules_csv").as_string();
+    if (!can_rules_csv.empty()) {
+        (void)ids::load_can_rules_csv(can_rules_csv.c_str(), engine_.can_guard());
+    }
 
     const auto audit_path = get_parameter("audit_log_path").as_string();
-    audit_file_ = std::make_unique<ids_edge::PersistentAuditLog>(audit_path, cfg.hmac_key);
+    audit_file_ = std::make_unique<ids_edge::PersistentAuditLog>(audit_path, engine_.audit_key());
     uint32_t epoch = 1U;
     if (!audit_file_->open_and_seed(engine_.audit_ledger(), epoch)) {
         RCLCPP_ERROR(get_logger(), "Audit log integrity error at '%s' — refusing configure", audit_path.c_str());
@@ -136,7 +165,10 @@ CallbackReturn IDSCoreLifecycleNode::on_configure(const rclcpp_lifecycle::State&
         "/scan", sensor_qos,
         std::bind(&IDSCoreLifecycleNode::on_scan, this, std::placeholders::_1));
 
-    cmd_safe_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", reliable_qos);
+    // Safety-gated actuator output lives on a dedicated private topic. The
+    // plant/actuator bridge MUST subscribe here; a rogue publisher on the
+    // legacy /cmd_vel topic can therefore never command the plant directly.
+    cmd_safe_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel_safe", reliable_qos);
     event_pub_ = create_publisher<ids_msgs::msg::DetectionEvent>("/ids/events", reliable_qos);
     status_pub_ = create_publisher<ids_msgs::msg::SystemStatus>("/ids/status", reliable_qos);
     diag_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", reliable_qos);
@@ -147,7 +179,7 @@ CallbackReturn IDSCoreLifecycleNode::on_configure(const rclcpp_lifecycle::State&
         std::bind(&IDSCoreLifecycleNode::on_safety_command, this, std::placeholders::_1, std::placeholders::_2));
 
     RCLCPP_INFO(get_logger(),
-                "Configured Lifecycle IDS | platform=%s | epoch=%u | SafetyGate=/cmd_vel_raw->/cmd_vel",
+                "Configured Lifecycle IDS | platform=%s | epoch=%u | SafetyGate=/cmd_vel_raw->/cmd_vel_safe",
                 platform.c_str(),
                 epoch);
     return CallbackReturn::SUCCESS;
@@ -165,13 +197,25 @@ CallbackReturn IDSCoreLifecycleNode::on_activate(const rclcpp_lifecycle::State& 
     engine_.arm(start_us_);
     active_ = true;
 
+    ids::wire::WireFrame sync_wf{};
+    sync_wf.msg_type = ids::wire::WireMsgType::kSessionSync;
+    sync_wf.node_id = engine_.local_node_id();
+    sync_wf.seq_num = engine_.next_tx_seq();
+    sync_wf.timestamp_us = start_us_;
+    sync_wf.payload_len = ids::wire::pack_session_sync(
+        engine_.audit_ledger().boot_epoch(), engine_.peek_tx_seq(), 0ULL,
+        sync_wf.payload.data(), sync_wf.payload.size());
+    if (edge_transports_) {
+        edge_transports_->broadcast_wire_frame(sync_wf, engine_.prepared_wire_key());
+    }
+
     ids::wire::WireFrame arm_wf{};
     arm_wf.msg_type = ids::wire::WireMsgType::kArm;
-    arm_wf.node_id = 0x0001U;
-    arm_wf.seq_num = tx_seq_++;
+    arm_wf.node_id = engine_.local_node_id();
+    arm_wf.seq_num = engine_.next_tx_seq();
     arm_wf.timestamp_us = start_us_;
     if (edge_transports_) {
-        edge_transports_->broadcast_wire_frame(arm_wf, engine_.config().hmac_key);
+        edge_transports_->broadcast_wire_frame(arm_wf, engine_.prepared_wire_key());
     }
 
     fast_timer_ = create_wall_timer(20ms, std::bind(&IDSCoreLifecycleNode::on_fast_tick, this));
@@ -191,7 +235,12 @@ CallbackReturn IDSCoreLifecycleNode::on_deactivate(const rclcpp_lifecycle::State
     }
     engine_.trigger_estop(steady_us(), "Lifecycle deactivated -> fail-closed STOP");
     geometry_msgs::msg::Twist stop_msg{};
-    cmd_safe_pub_->publish(stop_msg);
+    if (cmd_safe_pub_ && cmd_safe_pub_->is_activated()) {
+        cmd_safe_pub_->publish(stop_msg);
+    }
+    if (audit_file_) {
+        audit_file_->flush();
+    }
 
     cmd_safe_pub_->on_deactivate();
     event_pub_->on_deactivate();
@@ -346,15 +395,15 @@ void IDSCoreLifecycleNode::on_safety_command(
 
     const uint64_t now = steady_us();
     ids::wire::WireFrame wf{};
-    wf.node_id = 0x0001U;
-    wf.seq_num = tx_seq_++;
+    wf.node_id = engine_.local_node_id();
+    wf.seq_num = engine_.next_tx_seq();
     wf.timestamp_us = now;
 
     if (req->action == "ESTOP") {
         engine_.trigger_estop(now, req->reason.empty() ? "Authenticated Operator E-STOP" : req->reason.c_str());
         wf.msg_type = ids::wire::WireMsgType::kSafeStop;
         if (edge_transports_) {
-            edge_transports_->broadcast_wire_frame(wf, engine_.config().hmac_key);
+            edge_transports_->broadcast_wire_frame(wf, engine_.prepared_wire_key());
         }
         geometry_msgs::msg::Twist stop_msg{};
         if (cmd_safe_pub_ && cmd_safe_pub_->is_activated()) {
@@ -366,23 +415,29 @@ void IDSCoreLifecycleNode::on_safety_command(
         res->accepted = engine_.rearm(now, true);
         wf.msg_type = ids::wire::WireMsgType::kRearm;
         if (edge_transports_) {
-            edge_transports_->broadcast_wire_frame(wf, engine_.config().hmac_key);
+            edge_transports_->broadcast_wire_frame(wf, engine_.prepared_wire_key());
         }
-        res->message = res->accepted ? "Re-armed to MONITORING" : "Rearm denied";
+        res->message = res->accepted ? "Re-armed to MONITORING"
+                                     : ((engine_.state() == ids::IdsState::kFaultLock)
+                                            ? "Rearm denied: hardware FAULT_LOCK active"
+                                            : "Rearm denied");
     } else if (req->action == "ARM") {
         engine_.arm(now);
         wf.msg_type = ids::wire::WireMsgType::kArm;
         if (edge_transports_) {
-            edge_transports_->broadcast_wire_frame(wf, engine_.config().hmac_key);
+            edge_transports_->broadcast_wire_frame(wf, engine_.prepared_wire_key());
         }
-        res->accepted = true;
-        res->message = "Armed";
+        res->accepted = (engine_.state() != ids::IdsState::kFaultLock);
+        res->message = res->accepted ? "Armed" : "Blocked: hardware FAULT_LOCK active";
     } else {
         res->accepted = false;
         res->message = "Unknown action (use ARM|ESTOP|REARM)";
     }
 
     drain_events_and_audit();
+    if (audit_file_) {
+        audit_file_->flush();
+    }
     res->current_state = ids::to_string(engine_.state());
 }
 
@@ -412,17 +467,20 @@ void IDSCoreLifecycleNode::check_graph_publisher_policy(uint64_t now_us) {
     if (!enforce_publisher_policy_) {
         return;
     }
-    auto check_topic = [&](const std::string& topic, const std::set<std::string>& allowlist) {
-        if (allowlist.empty()) {
+    auto check_topic = [&](const std::string& topic,
+                           const std::set<std::string>& allowlist,
+                           bool self_only) {
+        if (allowlist.empty() && !self_only) {
             return;
         }
         const auto pubs = get_publishers_info_by_topic(topic);
         for (const auto& info : pubs) {
             const std::string& node_name = info.node_name();
-            if (node_name == get_name()) {
-                continue;
-            }
-            if (allowlist.find(node_name) == allowlist.end()) {
+            // The safety-gated output publisher is our own endpoint. Name alone
+            // is spoofable, so we do NOT skip it before GID pinning: a second
+            // endpoint claiming this name trips the GID-spoof check below.
+            const bool is_self_endpoint = (node_name == get_name());
+            if (!is_self_endpoint && (self_only || allowlist.find(node_name) == allowlist.end())) {
                 char detail_buf[ids::kMaxDetailLen]{};
                 std::snprintf(detail_buf,
                               sizeof(detail_buf),
@@ -437,11 +495,58 @@ void IDSCoreLifecycleNode::check_graph_publisher_policy(uint64_t now_us) {
                 drain_events_and_audit();
                 return;
             }
+            if (enforce_gid_pinning_) {
+                const std::string key = topic + "::" + node_name;
+                const auto& gid = info.endpoint_gid();
+                auto it = pinned_gids_.find(key);
+                if (it == pinned_gids_.end()) {
+                    pinned_gids_.emplace(key, gid);
+                } else if (it->second != gid) {
+                    // A new GID is only a spoof if the previously pinned
+                    // endpoint is still alive alongside it. If the old GID is
+                    // gone, the publisher legitimately restarted, so re-pin.
+                    bool pinned_still_present = false;
+                    for (const auto& other : pubs) {
+                        if (other.node_name() == node_name &&
+                            other.endpoint_gid() == it->second) {
+                            pinned_still_present = true;
+                            break;
+                        }
+                    }
+                    if (!pinned_still_present) {
+                        RCLCPP_WARN(get_logger(),
+                                    "Publisher '%s' on %s restarted (GID changed) — re-pinning",
+                                    node_name.c_str(),
+                                    topic.c_str());
+                        it->second = gid;
+                        continue;
+                    }
+                    char detail_buf[ids::kMaxDetailLen]{};
+                    std::snprintf(detail_buf,
+                                  sizeof(detail_buf),
+                                  "DDS GID spoof on '%s' (%s)",
+                                  node_name.c_str(),
+                                  topic.c_str());
+                    engine_.trigger_security_estop(now_us,
+                                                   ids::AttackType::kRoguePublisher,
+                                                   ids::DetectionTier::kTier1Deterministic,
+                                                   topic.c_str(),
+                                                   detail_buf);
+                    drain_events_and_audit();
+                    return;
+                }
+            }
         }
     };
 
-    check_topic("/cmd_vel_raw", allowed_cmd_publishers_);
-    check_topic("/scan", allowed_scan_publishers_);
+    static const std::set<std::string> kSelfOnly{};
+    check_topic("/cmd_vel_raw", allowed_cmd_publishers_, false);
+    // Legacy/raw actuator topics: no external publisher is legitimate. These
+    // are policed so a direct injection is detected and audited even though the
+    // plant only consumes /cmd_vel_safe.
+    check_topic("/cmd_vel", kSelfOnly, true);
+    check_topic("/cmd_vel_safe", kSelfOnly, true);
+    check_topic("/scan", allowed_scan_publishers_, false);
 }
 
 void IDSCoreLifecycleNode::on_slow_tick() {
@@ -455,10 +560,10 @@ void IDSCoreLifecycleNode::on_slow_tick() {
     if (edge_transports_) {
         ids::wire::WireFrame hb{};
         hb.msg_type = ids::wire::WireMsgType::kHeartbeat;
-        hb.node_id = 0x0001U;
-        hb.seq_num = tx_seq_++;
+        hb.node_id = engine_.local_node_id();
+        hb.seq_num = engine_.next_tx_seq();
         hb.timestamp_us = now_us;
-        edge_transports_->broadcast_wire_frame(hb, engine_.config().hmac_key);
+        edge_transports_->broadcast_wire_frame(hb, engine_.prepared_wire_key());
     }
 
     const auto snap = engine_.snapshot(now_us);
@@ -511,11 +616,11 @@ void IDSCoreLifecycleNode::drain_events_and_audit() {
             std::strncmp(ev.source.data(), "edge_mcu", 8U) != 0) {
             ids::wire::WireFrame wf{};
             wf.msg_type = ids::wire::WireMsgType::kSafeStop;
-            wf.node_id = 0x0001U;
-            wf.seq_num = tx_seq_++;
+            wf.node_id = engine_.local_node_id();
+            wf.seq_num = engine_.next_tx_seq();
             wf.timestamp_us = ev.timestamp_us;
             if (!engine_.sto_allow_actuators()) {
-                edge_transports_->broadcast_wire_frame(wf, engine_.config().hmac_key);
+                edge_transports_->broadcast_wire_frame(wf, engine_.prepared_wire_key());
             }
         }
     }

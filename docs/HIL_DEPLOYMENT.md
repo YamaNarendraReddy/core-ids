@@ -123,4 +123,88 @@ ros2 launch ids_bringup ids_full.launch.xml can_interface:=vcan0
 Verify audit ledger integrity at any time:
 ```bash
 ./install/ids_core/lib/ids_core/verify_audit_log ids_audit.log
+
+# Production deployment with provisioned master HMAC key (HKDF-split wire vs audit subkeys):
+./install/ids_core/lib/ids_core/verify_audit_log --key-file /etc/ids/master.key --strict-keys ids_audit.log
 ```
+
+---
+
+## 5. Production Hardening Profile
+
+The defaults are tuned so simulation and bench HIL work out of the box. A
+production unit must apply the following controls.
+
+### 5.1 ESP32 / ESP32-S3 (Zone 0)
+
+Apply the production overlay so strict key handling, the audit-tail
+checkpoint, and the watchdog are on and the bench HEX CLI is off:
+
+```bash
+idf.py -B build_prod -D SDKCONFIG=build_prod/sdkconfig \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.production.defaults" \
+  set-target esp32s3
+idf.py -B build_prod -D SDKCONFIG=build_prod/sdkconfig build
+```
+
+1. **Provision a per-device master key** (never ship the development key).
+   Build an NVS image with a 32-byte random value under namespace
+   `ids_cfg`, key `master_key`, then flash it:
+
+   ```bash
+   # keys.csv
+   #   key,type,encoding,value
+   #   ids_cfg,namespace,,
+   #   master_key,file,binary,master.key   # exactly 32 raw bytes, 0600
+   python "$IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py" \
+     generate keys.csv nvs.bin 0x6000
+   esptool.py --chip esp32s3 -p /dev/ttyACM0 write_flash 0x9000 nvs.bin
+   ```
+
+2. **Fail closed if the key is missing**: enable
+   `CONFIG_IDS_STRICT_NVS_KEY=y`. With this set, an unprovisioned device
+   boots into `KEY LOCKED` and rejects every ARM/REARM until a real key is
+   present.
+3. **Disable the development hex CLI** on production images:
+   `CONFIG_IDS_ALLOW_HEX_WIRE_CLI=n` (the `HEX:` command interface is for
+   bench HIL only).
+4. **Secure boot v2 + flash encryption**: enable both in `menuconfig`
+   (`Security features`) and burn the eFuses only after confirming the
+   signing key and recovery path. Store the signing key offline; losing it
+   bricks the fleet. Verify with `espefuse.py summary` that
+   `SECURE_BOOT_EN` and `SPI_BOOT_CRYPT_CNT` are set.
+5. **Enable the NVS audit-tail checkpoint**
+   (`CONFIG_IDS_NVS_PERSIST_AUDIT_TAIL=y`) so the HMAC chain cannot be
+   silently truncated across reboots.
+
+### 5.2 Linux Edge Daemon (RPi / Jetson)
+
+```bash
+sudo useradd --system --home /var/lib/ids --shell /usr/sbin/nologin ids
+sudo install -d -o ids -g ids -m 0700 /var/lib/ids
+sudo install -d -o ids -g ids -m 0700 /var/log/ids
+# master.key: exactly 32 random bytes, root:root 0400
+sudo install -d -o root -g root -m 0755 /etc/ids
+sudo install -o root -g root -m 0400 /dev/null /etc/ids/master.key
+head -c 32 /dev/urandom | sudo tee /etc/ids/master.key >/dev/null
+sudo install -m 0644 platform/linux_edge_ids/systemd/ids-edge.service \
+  /etc/systemd/system/ids-edge.service
+sudo systemctl daemon-reload && sudo systemctl enable --now ids-edge
+```
+
+The shipped unit already sets `User=ids`, `UMask=0077`,
+`LoadCredential=ids_master_key:/etc/ids/master.key`, `--strict-keys`,
+`NoNewPrivileges`, `ProtectSystem=strict`, a reduced capability set, and a
+syscall filter. Do not add `IDS_HMAC_KEY_HEX` to the environment; the
+credential file is the only production key path.
+
+### 5.3 ROS 2 / DDS
+
+- Enforce SROS2 (`ROS_SECURITY_ENABLE=true`,
+  `ROS_SECURITY_STRATEGY=Enforce`) and use the generated enclaves. The
+  runtime publisher allowlist/GID pinning is defense in depth, **not** a
+  substitute for DDS security.
+- Keep `strict_keys: true` and supply `hmac_key_file` (or
+  `IDS_HMAC_KEY_FILE`). An empty `auth_token` makes the node fail closed.
+- The actuator bridge must subscribe to `/cmd_vel_safe`; `/cmd_vel` and
+  `/cmd_vel_safe` are both policed as self-only topics.

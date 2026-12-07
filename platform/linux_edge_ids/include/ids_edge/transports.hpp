@@ -28,6 +28,8 @@ public:
     void poll_all(ids::IdsEngine& engine, uint64_t now_us);
     void broadcast_wire_frame(const ids::wire::WireFrame& frame,
                               const std::array<uint8_t, ids::kHmacKeyBytes>& key);
+    void broadcast_wire_frame(const ids::wire::WireFrame& frame,
+                              const ids::crypto::PreparedHmacKey& prepared_key);
     void broadcast_ipc_line(const std::string& line);
 
     [[nodiscard]] bool can_open() const noexcept { return can_fd_ >= 0; }

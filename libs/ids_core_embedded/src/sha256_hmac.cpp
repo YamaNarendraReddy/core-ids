@@ -168,6 +168,43 @@ void Sha256::hash(const uint8_t* data,
     ctx.finalize(digest);
 }
 
+void PreparedHmacKey::init(const uint8_t* key, size_t key_len) noexcept {
+    std::array<uint8_t, 64> key_block{};
+    if (key != nullptr && key_len > 0U) {
+        if (key_len > 64U) {
+            std::array<uint8_t, kSha256DigestBytes> hashed_key{};
+            Sha256::hash(key, key_len, hashed_key);
+            std::memcpy(key_block.data(), hashed_key.data(), hashed_key.size());
+        } else {
+            std::memcpy(key_block.data(), key, key_len);
+        }
+    }
+    std::array<uint8_t, 64> ipad{};
+    std::array<uint8_t, 64> opad{};
+    for (size_t i = 0U; i < 64U; ++i) {
+        ipad[i] = static_cast<uint8_t>(key_block[i] ^ 0x36U);
+        opad[i] = static_cast<uint8_t>(key_block[i] ^ 0x5CU);
+    }
+    inner_prefix_.reset();
+    inner_prefix_.update(ipad.data(), ipad.size());
+    outer_prefix_.reset();
+    outer_prefix_.update(opad.data(), opad.size());
+    initialized_ = true;
+}
+
+void PreparedHmacKey::compute(const uint8_t* data,
+                              size_t data_len,
+                              std::array<uint8_t, kSha256DigestBytes>& out_mac) const noexcept {
+    Sha256 inner = inner_prefix_;
+    inner.update(data, data_len);
+    std::array<uint8_t, kSha256DigestBytes> inner_digest{};
+    inner.finalize(inner_digest);
+
+    Sha256 outer = outer_prefix_;
+    outer.update(inner_digest.data(), inner_digest.size());
+    outer.finalize(out_mac);
+}
+
 void HmacSha256Stream::init(const uint8_t* key, size_t key_len) noexcept {
     std::array<uint8_t, 64> key_block{};
     if (key != nullptr && key_len > 0U) {
@@ -214,6 +251,24 @@ void hmac_sha256(const uint8_t* key,
     stream.finalize(out_mac);
 }
 
+void derive_domain_subkey(const std::array<uint8_t, kHmacKeyBytes>& master_key,
+                          const char* context_label,
+                          std::array<uint8_t, kHmacKeyBytes>& out_subkey) noexcept {
+    // RFC 5869 HKDF-Extract with fixed domain salt + HKDF-Expand(PRK, context_label || 0x01)
+    static constexpr uint8_t kSalt[] = {'I', 'D', 'S', '-', 'H', 'K', 'D', 'F', '-', 'V', '1'};
+    std::array<uint8_t, kSha256DigestBytes> prk{};
+    hmac_sha256(kSalt, sizeof(kSalt), master_key.data(), master_key.size(), prk);
+
+    HmacSha256Stream expand;
+    expand.init(prk.data(), prk.size());
+    if (context_label != nullptr) {
+        expand.update(reinterpret_cast<const uint8_t*>(context_label), std::strlen(context_label));
+    }
+    const uint8_t counter = 0x01U;
+    expand.update(&counter, 1U);
+    expand.finalize(out_subkey);
+}
+
 bool constant_time_equal(const uint8_t* a, const uint8_t* b, size_t len) noexcept {
     if (a == nullptr || b == nullptr) {
         return false;
@@ -238,6 +293,289 @@ uint32_t crc32_ieee(const uint8_t* data, size_t len) noexcept {
         }
     }
     return ~crc;
+}
+
+uint8_t crc8_j1850(const uint8_t* data, size_t len) noexcept {
+    if (data == nullptr) {
+        return 0U;
+    }
+    uint8_t crc = 0xFFU;
+    for (size_t i = 0U; i < len; ++i) {
+        crc ^= data[i];
+        for (uint8_t bit = 0U; bit < 8U; ++bit) {
+            if ((crc & 0x80U) != 0U) {
+                crc = static_cast<uint8_t>((crc << 1U) ^ 0x1DU);
+            } else {
+                crc = static_cast<uint8_t>(crc << 1U);
+            }
+        }
+    }
+    return static_cast<uint8_t>(crc ^ 0xFFU);
+}
+
+namespace {
+
+[[nodiscard]] inline uint32_t rotl32(uint32_t x, uint32_t n) noexcept {
+    return (x << n) | (x >> (32U - n));
+}
+
+[[nodiscard]] inline uint32_t load_le32(const uint8_t* p) noexcept {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8U) |
+           (static_cast<uint32_t>(p[2]) << 16U) |
+           (static_cast<uint32_t>(p[3]) << 24U);
+}
+
+inline void store_le32(uint8_t* p, uint32_t v) noexcept {
+    p[0] = static_cast<uint8_t>(v & 0xFFU);
+    p[1] = static_cast<uint8_t>((v >> 8U) & 0xFFU);
+    p[2] = static_cast<uint8_t>((v >> 16U) & 0xFFU);
+    p[3] = static_cast<uint8_t>((v >> 24U) & 0xFFU);
+}
+
+inline void chacha_qr(uint32_t& a, uint32_t& b, uint32_t& c, uint32_t& d) noexcept {
+    a += b; d = rotl32(d ^ a, 16U);
+    c += d; b = rotl32(b ^ c, 12U);
+    a += b; d = rotl32(d ^ a, 8U);
+    c += d; b = rotl32(b ^ c, 7U);
+}
+
+void chacha20_block(const uint8_t key[kAeadKeyBytes],
+                    uint32_t counter,
+                    const uint8_t nonce[kAeadNonceBytes],
+                    uint8_t out_block[64]) noexcept {
+    uint32_t state[16]{
+        0x61707865U, 0x3320646eU, 0x79622d32U, 0x6b206574U,
+        load_le32(key + 0U),  load_le32(key + 4U),  load_le32(key + 8U),  load_le32(key + 12U),
+        load_le32(key + 16U), load_le32(key + 20U), load_le32(key + 24U), load_le32(key + 28U),
+        counter,
+        load_le32(nonce + 0U), load_le32(nonce + 4U), load_le32(nonce + 8U)
+    };
+    uint32_t x[16]{};
+    std::memcpy(x, state, sizeof(x));
+
+    for (int i = 0; i < 10; ++i) {
+        chacha_qr(x[0], x[4], x[8], x[12]);
+        chacha_qr(x[1], x[5], x[9], x[13]);
+        chacha_qr(x[2], x[6], x[10], x[14]);
+        chacha_qr(x[3], x[7], x[11], x[15]);
+        chacha_qr(x[0], x[5], x[10], x[15]);
+        chacha_qr(x[1], x[6], x[11], x[12]);
+        chacha_qr(x[2], x[7], x[8], x[13]);
+        chacha_qr(x[3], x[4], x[9], x[14]);
+    }
+    for (size_t i = 0U; i < 16U; ++i) {
+        store_le32(out_block + (i * 4U), x[i] + state[i]);
+    }
+}
+
+class Poly1305Ctx {
+public:
+    void init(const uint8_t key32[32]) noexcept {
+        r_[0] = load_le32(key32 + 0U) & 0x3ffffffU;
+        r_[1] = (load_le32(key32 + 3U) >> 2U) & 0x3ffff03U;
+        r_[2] = (load_le32(key32 + 6U) >> 4U) & 0x3ffc0ffU;
+        r_[3] = (load_le32(key32 + 9U) >> 6U) & 0x3f03fffU;
+        r_[4] = (load_le32(key32 + 12U) >> 8U) & 0x00fffffU;
+
+        s_[0] = r_[1] * 5U;
+        s_[1] = r_[2] * 5U;
+        s_[2] = r_[3] * 5U;
+        s_[3] = r_[4] * 5U;
+
+        h_[0] = h_[1] = h_[2] = h_[3] = h_[4] = 0U;
+        pad_[0] = load_le32(key32 + 16U);
+        pad_[1] = load_le32(key32 + 20U);
+        pad_[2] = load_le32(key32 + 24U);
+        pad_[3] = load_le32(key32 + 28U);
+    }
+
+    void block(const uint8_t m[16], bool final_short_or_empty = false) noexcept {
+        const uint32_t hibit = final_short_or_empty ? 0U : (1U << 24U);
+        const uint32_t t0 = load_le32(m + 0U);
+        const uint32_t t1 = load_le32(m + 4U);
+        const uint32_t t2 = load_le32(m + 8U);
+        const uint32_t t3 = load_le32(m + 12U);
+
+        h_[0] += t0 & 0x3ffffffU;
+        h_[1] += ((t0 >> 26U) | (t1 << 6U)) & 0x3ffffffU;
+        h_[2] += ((t1 >> 20U) | (t2 << 12U)) & 0x3ffffffU;
+        h_[3] += ((t2 >> 14U) | (t3 << 18U)) & 0x3ffffffU;
+        h_[4] += (t3 >> 8U) | hibit;
+
+        const uint64_t d0 = static_cast<uint64_t>(h_[0]) * r_[0] +
+                            static_cast<uint64_t>(h_[1]) * s_[3] +
+                            static_cast<uint64_t>(h_[2]) * s_[2] +
+                            static_cast<uint64_t>(h_[3]) * s_[1] +
+                            static_cast<uint64_t>(h_[4]) * s_[0];
+        const uint64_t d1 = static_cast<uint64_t>(h_[0]) * r_[1] +
+                            static_cast<uint64_t>(h_[1]) * r_[0] +
+                            static_cast<uint64_t>(h_[2]) * s_[3] +
+                            static_cast<uint64_t>(h_[3]) * s_[2] +
+                            static_cast<uint64_t>(h_[4]) * s_[1];
+        const uint64_t d2 = static_cast<uint64_t>(h_[0]) * r_[2] +
+                            static_cast<uint64_t>(h_[1]) * r_[1] +
+                            static_cast<uint64_t>(h_[2]) * r_[0] +
+                            static_cast<uint64_t>(h_[3]) * s_[3] +
+                            static_cast<uint64_t>(h_[4]) * s_[2];
+        const uint64_t d3 = static_cast<uint64_t>(h_[0]) * r_[3] +
+                            static_cast<uint64_t>(h_[1]) * r_[2] +
+                            static_cast<uint64_t>(h_[2]) * r_[1] +
+                            static_cast<uint64_t>(h_[3]) * r_[0] +
+                            static_cast<uint64_t>(h_[4]) * s_[3];
+        const uint64_t d4 = static_cast<uint64_t>(h_[0]) * r_[4] +
+                            static_cast<uint64_t>(h_[1]) * r_[3] +
+                            static_cast<uint64_t>(h_[2]) * r_[2] +
+                            static_cast<uint64_t>(h_[3]) * r_[1] +
+                            static_cast<uint64_t>(h_[4]) * r_[0];
+
+        uint32_t c = 0U;
+        c = static_cast<uint32_t>(d0 >> 26U); h_[0] = static_cast<uint32_t>(d0) & 0x3ffffffU;
+        const uint64_t a1 = d1 + c; c = static_cast<uint32_t>(a1 >> 26U); h_[1] = static_cast<uint32_t>(a1) & 0x3ffffffU;
+        const uint64_t a2 = d2 + c; c = static_cast<uint32_t>(a2 >> 26U); h_[2] = static_cast<uint32_t>(a2) & 0x3ffffffU;
+        const uint64_t a3 = d3 + c; c = static_cast<uint32_t>(a3 >> 26U); h_[3] = static_cast<uint32_t>(a3) & 0x3ffffffU;
+        const uint64_t a4 = d4 + c; c = static_cast<uint32_t>(a4 >> 26U); h_[4] = static_cast<uint32_t>(a4) & 0x3ffffffU;
+        h_[0] += c * 5U;
+        c = h_[0] >> 26U;
+        h_[0] &= 0x3ffffffU;
+        h_[1] += c;
+    }
+
+    void update_padded16(const uint8_t* data, size_t len) noexcept {
+        if (data == nullptr || len == 0U) {
+            return;
+        }
+        size_t off = 0U;
+        while (len - off >= 16U) {
+            block(data + off, false);
+            off += 16U;
+        }
+        if (off < len) {
+            uint8_t tail[16]{};
+            std::memcpy(tail, data + off, len - off);
+            block(tail, false);
+        }
+    }
+
+    void finish(uint8_t out_tag[kAeadTagBytes]) noexcept {
+        uint32_t c = h_[1] >> 26U; h_[1] &= 0x3ffffffU;
+        h_[2] += c; c = h_[2] >> 26U; h_[2] &= 0x3ffffffU;
+        h_[3] += c; c = h_[3] >> 26U; h_[3] &= 0x3ffffffU;
+        h_[4] += c; c = h_[4] >> 26U; h_[4] &= 0x3ffffffU;
+        h_[0] += c * 5U; c = h_[0] >> 26U; h_[0] &= 0x3ffffffU;
+        h_[1] += c;
+
+        uint32_t g[5]{};
+        g[0] = h_[0] + 5U; c = g[0] >> 26U; g[0] &= 0x3ffffffU;
+        g[1] = h_[1] + c; c = g[1] >> 26U; g[1] &= 0x3ffffffU;
+        g[2] = h_[2] + c; c = g[2] >> 26U; g[2] &= 0x3ffffffU;
+        g[3] = h_[3] + c; c = g[3] >> 26U; g[3] &= 0x3ffffffU;
+        g[4] = h_[4] + c - (1U << 26U);
+
+        const uint32_t mask = (g[4] >> 31U) - 1U;
+        for (size_t i = 0U; i < 5U; ++i) {
+            h_[i] = (h_[i] & ~mask) | (g[i] & mask);
+        }
+
+        const uint64_t f0 = static_cast<uint64_t>(h_[0] | (h_[1] << 26U)) + pad_[0];
+        const uint64_t f1 = static_cast<uint64_t>((h_[1] >> 6U) | (h_[2] << 20U)) + pad_[1] + (f0 >> 32U);
+        const uint64_t f2 = static_cast<uint64_t>((h_[2] >> 12U) | (h_[3] << 14U)) + pad_[2] + (f1 >> 32U);
+        const uint64_t f3 = static_cast<uint64_t>((h_[3] >> 18U) | (h_[4] << 8U)) + pad_[3] + (f2 >> 32U);
+
+        store_le32(out_tag + 0U, static_cast<uint32_t>(f0));
+        store_le32(out_tag + 4U, static_cast<uint32_t>(f1));
+        store_le32(out_tag + 8U, static_cast<uint32_t>(f2));
+        store_le32(out_tag + 12U, static_cast<uint32_t>(f3));
+    }
+
+private:
+    uint32_t r_[5]{};
+    uint32_t s_[4]{};
+    uint32_t h_[5]{};
+    uint32_t pad_[4]{};
+};
+
+void compute_aead_tag(const uint8_t key[kAeadKeyBytes],
+                      const uint8_t nonce[kAeadNonceBytes],
+                      const uint8_t* aad,
+                      size_t aad_len,
+                      const uint8_t* ciphertext,
+                      size_t ct_len,
+                      uint8_t out_tag[kAeadTagBytes]) noexcept {
+    uint8_t otk[64]{};
+    chacha20_block(key, 0U, nonce, otk);
+
+    Poly1305Ctx poly;
+    poly.init(otk);
+    poly.update_padded16(aad, aad_len);
+    poly.update_padded16(ciphertext, ct_len);
+
+    uint8_t lens[16]{};
+    const uint64_t a64 = static_cast<uint64_t>(aad_len);
+    const uint64_t c64 = static_cast<uint64_t>(ct_len);
+    for (size_t i = 0U; i < 8U; ++i) {
+        lens[i] = static_cast<uint8_t>((a64 >> (i * 8U)) & 0xFFULL);
+        lens[8U + i] = static_cast<uint8_t>((c64 >> (i * 8U)) & 0xFFULL);
+    }
+    poly.block(lens, false);
+    poly.finish(out_tag);
+    otk[0] = 0U;
+}
+
+} // namespace
+
+void chacha20_xor(const uint8_t key[kAeadKeyBytes],
+                  uint32_t initial_counter,
+                  const uint8_t nonce[kAeadNonceBytes],
+                  const uint8_t* in,
+                  uint8_t* out,
+                  size_t len) noexcept {
+    if (key == nullptr || nonce == nullptr || out == nullptr || (len > 0U && in == nullptr)) {
+        return;
+    }
+    uint8_t block[64]{};
+    size_t off = 0U;
+    uint32_t counter = initial_counter;
+    while (off < len) {
+        chacha20_block(key, counter++, nonce, block);
+        const size_t chunk = std::min<size_t>(64U, len - off);
+        for (size_t i = 0U; i < chunk; ++i) {
+            out[off + i] = static_cast<uint8_t>(in[off + i] ^ block[i]);
+        }
+        off += chunk;
+    }
+}
+
+void aead_chacha20_poly1305_encrypt(const uint8_t key[kAeadKeyBytes],
+                                    const uint8_t nonce[kAeadNonceBytes],
+                                    const uint8_t* aad,
+                                    size_t aad_len,
+                                    const uint8_t* plaintext,
+                                    size_t pt_len,
+                                    uint8_t* ciphertext,
+                                    uint8_t out_tag[kAeadTagBytes]) noexcept {
+    chacha20_xor(key, 1U, nonce, plaintext, ciphertext, pt_len);
+    compute_aead_tag(key, nonce, aad, aad_len, ciphertext, pt_len, out_tag);
+}
+
+bool aead_chacha20_poly1305_decrypt(const uint8_t key[kAeadKeyBytes],
+                                    const uint8_t nonce[kAeadNonceBytes],
+                                    const uint8_t* aad,
+                                    size_t aad_len,
+                                    const uint8_t* ciphertext,
+                                    size_t ct_len,
+                                    const uint8_t tag[kAeadTagBytes],
+                                    uint8_t* out_plaintext) noexcept {
+    if (key == nullptr || nonce == nullptr || tag == nullptr) {
+        return false;
+    }
+    uint8_t expected_tag[kAeadTagBytes]{};
+    compute_aead_tag(key, nonce, aad, aad_len, ciphertext, ct_len, expected_tag);
+    if (!constant_time_equal(expected_tag, tag, kAeadTagBytes)) {
+        return false;
+    }
+    chacha20_xor(key, 1U, nonce, ciphertext, out_plaintext, ct_len);
+    return true;
 }
 
 void bytes_to_hex(const uint8_t* bytes, size_t len, char* out_hex, size_t out_size) noexcept {

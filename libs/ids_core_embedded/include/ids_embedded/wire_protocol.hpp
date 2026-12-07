@@ -1,6 +1,7 @@
 #ifndef IDS_EMBEDDED_WIRE_PROTOCOL_HPP
 #define IDS_EMBEDDED_WIRE_PROTOCOL_HPP
 
+#include "ids_embedded/sha256_hmac.hpp"
 #include "ids_embedded/types.hpp"
 
 #include <array>
@@ -11,6 +12,7 @@ namespace ids::wire {
 
 inline constexpr uint16_t kWireMagic = 0x4944U; // "ID"
 inline constexpr uint8_t kWireVersion = 1U;
+inline constexpr uint8_t kWireAeadVersion = 2U; // RFC 8439 ChaCha20-Poly1305 encrypted payload
 inline constexpr size_t kWireHeaderBytes = 20U;
 inline constexpr size_t kMaxWirePayloadBytes = 96U;
 inline constexpr size_t kWireTrailerBytes = kWireTruncHmacBytes + 4U; // 16B HMAC + 4B CRC32
@@ -27,7 +29,10 @@ enum class WireMsgType : uint8_t {
     kArm = 7U,
     kSafeStop = 8U,
     kRearm = 9U,
-    kStatusReport = 10U
+    kStatusReport = 10U,
+    kSessionSync = 11U,
+    kChallenge = 12U,
+    kChallengeAck = 13U
 };
 
 enum class DecodeStatus : uint8_t {
@@ -55,14 +60,20 @@ public:
 
     void reset() noexcept;
     [[nodiscard]] bool check_and_accept(uint16_t node_id, uint32_t seq_num) noexcept;
+    [[nodiscard]] bool try_advance_epoch(uint16_t node_id, uint32_t boot_epoch, uint32_t seq_num) noexcept;
+    void resync_node(uint16_t node_id, uint32_t boot_epoch, uint32_t last_seq) noexcept;
 
 private:
     struct Entry {
         uint16_t node_id{0U};
+        uint32_t boot_epoch{0U};
         uint32_t last_seq{0U};
+        uint32_t window_mask{0U};
+        uint32_t lru_tick{0U};
         bool used{false};
     };
     std::array<Entry, kMaxTrackedNodes> entries_{};
+    uint32_t access_counter_{0U};
 };
 
 // Encodes and authenticates a WireFrame into out_buf. Returns encoded length (0 on invalid input).
@@ -70,6 +81,14 @@ private:
                                   const std::array<uint8_t, kHmacKeyBytes>& key,
                                   uint8_t* out_buf,
                                   size_t out_cap) noexcept;
+[[nodiscard]] size_t encode_frame(const WireFrame& frame,
+                                  const ids::crypto::PreparedHmacKey& prepared_key,
+                                  uint8_t* out_buf,
+                                  size_t out_cap) noexcept;
+[[nodiscard]] size_t encode_encrypted_frame(const WireFrame& frame,
+                                            const std::array<uint8_t, kHmacKeyBytes>& aead_key,
+                                            uint8_t* out_buf,
+                                            size_t out_cap) noexcept;
 
 // Decodes, verifies CRC32 & HMAC-SHA256, and optionally checks monotonic seq_num via ReplayGuard.
 [[nodiscard]] DecodeStatus decode_frame(const uint8_t* raw,
@@ -77,6 +96,13 @@ private:
                                         const std::array<uint8_t, kHmacKeyBytes>& key,
                                         ReplayGuard* replay_guard,
                                         WireFrame& out_frame) noexcept;
+[[nodiscard]] DecodeStatus decode_frame(const uint8_t* raw,
+                                        size_t raw_len,
+                                        const ids::crypto::PreparedHmacKey& prepared_key,
+                                        ReplayGuard* replay_guard,
+                                        WireFrame& out_frame,
+                                        const std::array<uint8_t, kHmacKeyBytes>* aead_key = nullptr,
+                                        bool require_aead = false) noexcept;
 
 // COBS framing for delimiter-safe (0x00) UART / serial transport (zero heap).
 [[nodiscard]] size_t cobs_encode(const uint8_t* input,
@@ -155,6 +181,28 @@ private:
                                     size_t len,
                                     uint64_t timestamp_us,
                                     CanFrame& out_frame) noexcept;
+
+[[nodiscard]] uint16_t pack_session_sync(uint32_t boot_epoch,
+                                         uint32_t start_seq,
+                                         uint64_t nonce,
+                                         uint8_t* out,
+                                         size_t cap) noexcept;
+[[nodiscard]] bool unpack_session_sync(const uint8_t* in,
+                                       size_t len,
+                                       uint32_t& out_boot_epoch,
+                                       uint32_t& out_start_seq,
+                                       uint64_t& out_nonce) noexcept;
+
+[[nodiscard]] uint16_t pack_challenge(uint16_t target_node_id,
+                                      uint16_t challenger_node_id,
+                                      uint64_t nonce,
+                                      uint8_t* out,
+                                      size_t cap) noexcept;
+[[nodiscard]] bool unpack_challenge(const uint8_t* in,
+                                    size_t len,
+                                    uint16_t& out_target_node_id,
+                                    uint16_t& out_challenger_node_id,
+                                    uint64_t& out_nonce) noexcept;
 
 } // namespace ids::wire
 

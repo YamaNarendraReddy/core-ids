@@ -1,6 +1,8 @@
 #include "ids_embedded/ids_engine.hpp"
+#include "ids_embedded/wire_protocol.hpp"
 #include "test_harness.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -194,6 +196,119 @@ IDS_TEST(lidar_doorway_vs_spoof_and_blinding) {
     scan.fill(0.25F);
     engine.on_scan_ranges(scan.data(), scan.size(), 0.1F, 12.0F, t);
     IDS_ASSERT_EQ(engine.state(), ids::IdsState::kSafeStop);
+}
+
+IDS_TEST(semantic_mismatch_and_sto_fault_lock) {
+    ids::IdsConfig cfg{};
+    cfg.kalman_chi2_threshold = 200.0F; // Isolate semantic check from chi2 trigger
+    ids::IdsEngine engine(cfg);
+    uint64_t t = 1000000ULL;
+    engine.arm(t);
+
+    // Normal cruise first
+    for (int i = 0; i < 6; ++i) {
+        t += 50000ULL;
+        engine.on_command(ids::TelemetryCommand{t, 0.7F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F}, t);
+        engine.on_odometry(ids::OdometrySample{t, 0.7F, 0.0F, 0.0F, 0.0F}, t);
+        engine.tick(t);
+    }
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kMonitoring);
+
+    // Command forward (+0.7 m/s) while vehicle drives backward (-0.5 m/s) -> SEMANTIC_MISMATCH
+    for (int i = 0; i < 3; ++i) {
+        t += 50000ULL;
+        engine.on_command(ids::TelemetryCommand{t, 0.7F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F}, t);
+        engine.on_odometry(ids::OdometrySample{t, -0.5F, 0.0F, 0.0F, 0.0F}, t);
+        engine.tick(t);
+    }
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kSafeStop);
+    IDS_ASSERT_TRUE(engine.rearm(t + 10000ULL, true));
+
+    // Hardware STO pin weld/short check: 1 glitch is tolerated, 2 consecutive mismatches latch FAULT_LOCK
+    t += 20000ULL;
+    engine.report_sto_feedback(true, false, t);
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kMonitoring);
+    t += 10000ULL;
+    engine.report_sto_feedback(true, false, t);
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kFaultLock);
+    IDS_ASSERT_FALSE(engine.sto_allow_actuators());
+
+    // Software REARM must NOT clear a latched hardware fault
+    IDS_ASSERT_FALSE(engine.rearm(t + 10000ULL, true));
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kFaultLock);
+
+    // Explicit hardware recovery + rearm restores MONITORING
+    IDS_ASSERT_TRUE(engine.clear_hardware_fault(t + 20000ULL, true));
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kSafeStop);
+    IDS_ASSERT_TRUE(engine.rearm(t + 30000ULL, true));
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kMonitoring);
+}
+
+IDS_TEST(rate_tracker_compact_bucket_high_rate) {
+    ids::RateWindowTracker<64U> tracker;
+    uint64_t t = 1000000ULL;
+    for (uint32_t i = 0U; i < 1200U; ++i) {
+        t += 500ULL; // 2000 Hz for 0.6s -> exact 1200 in window
+        tracker.record(t);
+    }
+    IDS_ASSERT_EQ(tracker.rate_hz(t), 1200U);
+    // Advance full 1s window cleanly -> count drops to 0
+    IDS_ASSERT_EQ(tracker.rate_hz(t + 1050000ULL), 0U);
+}
+
+IDS_TEST(rearm_rejected_when_key_not_provisioned) {
+    ids::IdsConfig cfg{};
+    ids::IdsEngine engine(cfg);
+    engine.arm(1000ULL);
+    engine.trigger_estop(2000ULL, "operator stop");
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kSafeStop);
+
+    // A strict-key provisioning failure latches the engine: a default-key
+    // (or any) REARM frame must not restore actuators.
+    engine.set_key_provisioned(false);
+    IDS_ASSERT_FALSE(engine.rearm(3000ULL, true));
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kSafeStop);
+
+    // Provisioning a real key allows recovery.
+    engine.set_key_provisioned(true);
+    IDS_ASSERT_TRUE(engine.rearm(4000ULL, true));
+    IDS_ASSERT_EQ(engine.state(), ids::IdsState::kMonitoring);
+}
+
+IDS_TEST(bad_hmac_is_rate_limited_not_immediate_estop) {
+    std::array<uint8_t, ids::kHmacKeyBytes> tx_key{};
+    tx_key.fill(0x11U);
+    ids::IdsConfig rx_cfg{};
+    std::array<uint8_t, ids::kHmacKeyBytes> rx_key{};
+    rx_key.fill(0x22U);
+    rx_cfg.apply_master_key(rx_key);
+    rx_cfg.wire_auth_fail_threshold = 4U;
+
+    ids::IdsEngine rx(rx_cfg);
+    rx.arm(1000000ULL);
+    IDS_ASSERT_EQ(rx.state(), ids::IdsState::kMonitoring);
+
+    ids::wire::WireFrame wf{};
+    wf.msg_type = ids::wire::WireMsgType::kHeartbeat;
+    wf.node_id = 0x10U;
+    wf.seq_num = 1U;
+    wf.timestamp_us = 1000000ULL;
+    std::array<uint8_t, ids::wire::kMaxWireFrameBytes> raw{};
+    const size_t raw_len = ids::wire::encode_frame(wf, tx_key, raw.data(), raw.size());
+    IDS_ASSERT_TRUE(raw_len > 0U);
+
+    // One forged frame must not stop the system.
+    IDS_ASSERT_EQ(rx.ingest_wire_frame(raw.data(), raw_len, 1000000ULL),
+                  ids::wire::DecodeStatus::kBadHmac);
+    IDS_ASSERT_EQ(rx.state(), ids::IdsState::kMonitoring);
+    IDS_ASSERT_EQ(rx.snapshot(1000000ULL).total_wire_rejected, 1ULL);
+
+    // Crossing the threshold does.
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        IDS_ASSERT_EQ(rx.ingest_wire_frame(raw.data(), raw_len, 1000001ULL + i),
+                      ids::wire::DecodeStatus::kBadHmac);
+    }
+    IDS_ASSERT_EQ(rx.state(), ids::IdsState::kSafeStop);
 }
 
 int main() { return ids::test::run_all(); }

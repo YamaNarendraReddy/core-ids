@@ -41,6 +41,10 @@ void wifi_event_handler(void* /*arg*/,
 
 bool UdpTransport::init() noexcept {
 #if CONFIG_IDS_ENABLE_WIFI_UDP
+    if (CONFIG_IDS_WIFI_SSID[0] == '\0') {
+        ESP_LOGW(kTag, "CONFIG_IDS_WIFI_SSID is empty — refusing unconfigured WiFi startup");
+        return false;
+    }
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -120,13 +124,13 @@ void UdpTransport::poll(ids::IdsEngine& engine, uint64_t now_us) noexcept {
 }
 
 void UdpTransport::send_wire_frame(const ids::wire::WireFrame& frame,
-                                   const std::array<uint8_t, ids::kHmacKeyBytes>& key) noexcept {
+                                   const ids::crypto::PreparedHmacKey& prepared_key) noexcept {
 #if CONFIG_IDS_ENABLE_WIFI_UDP
     if (!ready_ || sock_fd_ < 0 || !s_got_ip) {
         return;
     }
     std::array<uint8_t, ids::wire::kMaxWireFrameBytes> raw{};
-    const size_t raw_len = ids::wire::encode_frame(frame, key, raw.data(), raw.size());
+    const size_t raw_len = ids::wire::encode_frame(frame, prepared_key, raw.data(), raw.size());
     if (raw_len == 0U) {
         return;
     }
@@ -138,7 +142,7 @@ void UdpTransport::send_wire_frame(const ids::wire::WireFrame& frame,
         sock_fd_, raw.data(), raw_len, 0, reinterpret_cast<const sockaddr*>(&dst), sizeof(dst));
 #else
     (void)frame;
-    (void)key;
+    (void)prepared_key;
 #endif
 }
 

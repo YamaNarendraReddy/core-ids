@@ -1,5 +1,6 @@
 #include "ids_edge/linux_net_monitor.hpp"
 #include "ids_edge/transports.hpp"
+#include "ids_embedded/can_guard.hpp"
 #include "ids_embedded/ids_engine.hpp"
 #include "ids_msgs/msg/can_frame_alert.hpp"
 #include "ids_msgs/msg/detection_event.hpp"
@@ -18,6 +19,7 @@ public:
         declare_parameter<int64_t>("rx_bps_limit", int64_t{52428800});
         declare_parameter("can_interface", std::string(""));
         declare_parameter("can_max_rate_hz", 500);
+        declare_parameter("can_rules_csv", std::string(""));
 
         const int syn_lim = static_cast<int>(get_parameter("syn_recv_limit").as_int());
         const int64_t rx_lim = get_parameter("rx_bps_limit").as_int();
@@ -28,10 +30,11 @@ public:
         cfg.can_max_rate_hz = static_cast<uint32_t>(std::max(10L, get_parameter("can_max_rate_hz").as_int()));
         can_engine_.configure(cfg);
         can_engine_.arm(now_us());
-        (void)can_engine_.can_guard().add_rule(ids::CanRule{0x101U, 8U, false, 5000U, 0U});
-        (void)can_engine_.can_guard().add_rule(ids::CanRule{0x201U, 8U, false, 5000U, 0U});
-        (void)can_engine_.can_guard().add_rule(ids::CanRule{0x301U, 8U, false, 2000U, 0U});
-        (void)can_engine_.can_guard().add_rule(ids::CanRule{0x180U, 8U, false, 0U, 0U});
+        ids::load_default_can_rules(can_engine_.can_guard());
+        const auto can_rules_csv = get_parameter("can_rules_csv").as_string();
+        if (!can_rules_csv.empty()) {
+            (void)ids::load_can_rules_csv(can_rules_csv.c_str(), can_engine_.can_guard());
+        }
 
         const auto can_iface = get_parameter("can_interface").as_string();
         if (!can_iface.empty()) {
@@ -52,6 +55,7 @@ public:
             }
             const uint64_t t = now_us();
             transports_.poll_all(can_engine_, t);
+            can_engine_.tick(t);
             ids::DetectionEvent ev{};
             while (can_engine_.pop_event(ev)) {
                 emit_event(ev);

@@ -3,6 +3,7 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -11,6 +12,7 @@
 #include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <termios.h>
 #include <unistd.h>
@@ -111,6 +113,8 @@ bool EdgeTransports::open_can(const std::string& iface_name) {
         close(fd);
         return false;
     }
+    int ts_on = 1;
+    (void)setsockopt(fd, SOL_SOCKET, SO_TIMESTAMP, &ts_on, sizeof(ts_on));
     set_nonblocking(fd);
     can_fd_ = fd;
     return true;
@@ -275,22 +279,57 @@ void EdgeTransports::poll_all(ids::IdsEngine& engine, uint64_t now_us) {
         }
     }
 
-    // 2. Poll SocketCAN raw frames
+    // 2. Poll SocketCAN raw frames with kernel SO_TIMESTAMP converted to steady_clock epoch
     if (can_fd_ >= 0) {
+        const uint64_t real_now_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count());
+        uint64_t prev_frame_ts = 0ULL;
         can_frame cf{};
+        char ctrl_buf[CMSG_SPACE(sizeof(timeval))]{};
         while (true) {
-            const ssize_t n = read(can_fd_, &cf, sizeof(cf));
+            iovec iov{};
+            iov.iov_base = &cf;
+            iov.iov_len = sizeof(cf);
+            msghdr msg{};
+            msg.msg_iov = &iov;
+            msg.msg_iovlen = 1;
+            msg.msg_control = ctrl_buf;
+            msg.msg_controllen = sizeof(ctrl_buf);
+            const ssize_t n = recvmsg(can_fd_, &msg, 0);
             if (n != static_cast<ssize_t>(sizeof(cf))) {
                 break;
             }
+            uint64_t frame_ts_us = now_us;
+            for (cmsghdr* cm = CMSG_FIRSTHDR(&msg); cm != nullptr; cm = CMSG_NXTHDR(&msg, cm)) {
+                if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SO_TIMESTAMP &&
+                    cm->cmsg_len >= CMSG_LEN(sizeof(timeval))) {
+                    timeval tv{};
+                    std::memcpy(&tv, CMSG_DATA(cm), sizeof(tv));
+                    const uint64_t pkt_real_us =
+                        (static_cast<uint64_t>(tv.tv_sec) * 1000000ULL) +
+                        static_cast<uint64_t>(tv.tv_usec);
+                    if (real_now_us >= pkt_real_us) {
+                        const uint64_t age = std::min<uint64_t>(real_now_us - pkt_real_us, 250000ULL);
+                        frame_ts_us = (now_us > age) ? (now_us - age) : now_us;
+                    }
+                    break;
+                }
+            }
+            if (frame_ts_us < prev_frame_ts) {
+                frame_ts_us = prev_frame_ts;
+            }
+            prev_frame_ts = frame_ts_us;
+
             ids::CanFrame frame{};
-            frame.timestamp_us = now_us;
+            frame.timestamp_us = frame_ts_us;
             frame.extended_id = ((cf.can_id & CAN_EFF_FLAG) != 0U);
             frame.rtr = ((cf.can_id & CAN_RTR_FLAG) != 0U);
             frame.can_id = frame.extended_id ? (cf.can_id & CAN_EFF_MASK) : (cf.can_id & CAN_SFF_MASK);
             frame.dlc = cf.can_dlc <= 8U ? cf.can_dlc : 8U;
             std::memcpy(frame.data.data(), cf.data, frame.dlc);
-            engine.on_can_frame(frame, now_us);
+            engine.on_can_frame(frame, frame_ts_us);
         }
     }
 
@@ -320,7 +359,13 @@ void EdgeTransports::poll_all(ids::IdsEngine& engine, uint64_t now_us) {
         }
     }
 
-    // 4. Accept non-blocking local IPC subscribers
+    // 4. Flush any pending anti-replay challenge / session control TX
+    ids::wire::WireFrame ctrl_wf{};
+    if (engine.pop_control_tx(ctrl_wf)) {
+        broadcast_wire_frame(ctrl_wf, engine.prepared_wire_key());
+    }
+
+    // 5. Accept non-blocking local IPC subscribers
     if (ipc_listen_fd_ >= 0) {
         while (true) {
             const int cfd = accept(ipc_listen_fd_, nullptr, nullptr);
@@ -337,6 +382,18 @@ void EdgeTransports::broadcast_wire_frame(const ids::wire::WireFrame& frame,
                                           const std::array<uint8_t, ids::kHmacKeyBytes>& key) {
     std::array<uint8_t, ids::wire::kMaxWireFrameBytes> raw{};
     const size_t raw_len = ids::wire::encode_frame(frame, key, raw.data(), raw.size());
+    if (raw_len == 0U) {
+        return;
+    }
+
+    write_uart_cobs(raw.data(), raw_len);
+    write_udp_raw(raw.data(), raw_len);
+}
+
+void EdgeTransports::broadcast_wire_frame(const ids::wire::WireFrame& frame,
+                                          const ids::crypto::PreparedHmacKey& prepared_key) {
+    std::array<uint8_t, ids::wire::kMaxWireFrameBytes> raw{};
+    const size_t raw_len = ids::wire::encode_frame(frame, prepared_key, raw.data(), raw.size());
     if (raw_len == 0U) {
         return;
     }

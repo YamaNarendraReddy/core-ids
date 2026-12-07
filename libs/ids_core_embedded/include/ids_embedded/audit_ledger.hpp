@@ -2,6 +2,7 @@
 #define IDS_EMBEDDED_AUDIT_LEDGER_HPP
 
 #include "ids_embedded/ring_buffer.hpp"
+#include "ids_embedded/sha256_hmac.hpp"
 #include "ids_embedded/types.hpp"
 
 #include <array>
@@ -24,13 +25,19 @@ struct AuditRecord {
 
 class AuditLedgerEngine {
 public:
-    static constexpr size_t kRingCapacity = 64U;
+#ifndef IDS_AUDIT_RING_CAP
+#define IDS_AUDIT_RING_CAP 64U
+#endif
+    static constexpr size_t kRingCapacity = static_cast<size_t>(IDS_AUDIT_RING_CAP);
     using AuditSinkFn = void (*)(const AuditRecord&, void*) noexcept;
 
     explicit AuditLedgerEngine(const std::array<uint8_t, kHmacKeyBytes>& key,
                                uint32_t boot_epoch = 1U) noexcept;
 
-    void set_key(const std::array<uint8_t, kHmacKeyBytes>& key) noexcept { key_ = key; }
+    void set_key(const std::array<uint8_t, kHmacKeyBytes>& key) noexcept {
+        key_ = key;
+        prepared_key_.init(key_.data(), key_.size());
+    }
     void set_sink(AuditSinkFn fn, void* ctx) noexcept {
         sink_fn_ = fn;
         sink_ctx_ = ctx;
@@ -65,10 +72,11 @@ public:
 
 private:
     static void compute_record_hmac(const AuditRecord& rec,
-                                    const std::array<uint8_t, kHmacKeyBytes>& key,
+                                    const crypto::PreparedHmacKey& prepared_key,
                                     std::array<uint8_t, kSha256DigestBytes>& out_hmac) noexcept;
 
     std::array<uint8_t, kHmacKeyBytes> key_{};
+    crypto::PreparedHmacKey prepared_key_{};
     uint64_t next_index_{0U};
     uint32_t boot_epoch_{1U};
     std::array<uint8_t, kSha256DigestBytes> prev_hmac_{};

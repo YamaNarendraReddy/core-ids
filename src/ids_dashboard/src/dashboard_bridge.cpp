@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
@@ -25,6 +26,11 @@
 #include <vector>
 
 namespace {
+
+constexpr size_t kMaxClients = 32U;
+constexpr size_t kMaxClientRxBytes = 16384U;
+constexpr size_t kMaxClientTxBytes = 65536U;
+constexpr int kMaxFailedAuthBeforeCooldown = 5;
 
 std::string json_escape(const std::string& in) {
     std::string out;
@@ -176,26 +182,78 @@ std::string extract_header_ci(const std::string& req, const std::string& key_low
     return {};
 }
 
-// Simple JSON field parser for fixed control payload {"action":"...","token":"..."}
+// Bounded JSON string field extractor handling escaped quotes & whitespace cleanly.
 std::string extract_json_field(const std::string& json_str, const std::string& field) {
     const std::string pat = "\"" + field + "\"";
-    const auto p = json_str.find(pat);
-    if (p == std::string::npos) {
+    size_t search_from = 0U;
+    while (search_from < json_str.size()) {
+        const auto p = json_str.find(pat, search_from);
+        if (p == std::string::npos) {
+            return {};
+        }
+        size_t pos = p + pat.size();
+        while (pos < json_str.size() && std::isspace(static_cast<unsigned char>(json_str[pos])) != 0) {
+            ++pos;
+        }
+        if (pos >= json_str.size() || json_str[pos] != ':') {
+            search_from = p + pat.size();
+            continue;
+        }
+        ++pos;
+        while (pos < json_str.size() && std::isspace(static_cast<unsigned char>(json_str[pos])) != 0) {
+            ++pos;
+        }
+        if (pos >= json_str.size() || json_str[pos] != '"') {
+            return {};
+        }
+        ++pos;
+        std::string out;
+        while (pos < json_str.size()) {
+            const char ch = json_str[pos++];
+            if (ch == '\\' && pos < json_str.size()) {
+                out.push_back(json_str[pos++]);
+            } else if (ch == '"') {
+                return out;
+            } else {
+                out.push_back(ch);
+            }
+        }
         return {};
     }
-    const auto colon = json_str.find(':', p + pat.size());
-    if (colon == std::string::npos) {
-        return {};
+    return {};
+}
+
+bool is_loopback_addr(const std::string& addr) {
+    return addr == "127.0.0.1" || addr == "localhost" || addr == "::1";
+}
+
+bool is_origin_allowed(const std::string& origin,
+                       const std::string& host_hdr,
+                       const std::string& bind_addr) {
+    if (origin.empty()) {
+        return true; // Allow non-browser CLI/health clients without Origin header
     }
-    const auto q1 = json_str.find('"', colon + 1U);
-    if (q1 == std::string::npos) {
-        return {};
+    std::string cleaned = origin;
+    if (cleaned.rfind("https://", 0) == 0) {
+        cleaned = cleaned.substr(8U);
+    } else if (cleaned.rfind("http://", 0) == 0) {
+        cleaned = cleaned.substr(7U);
+    } else {
+        return false;
     }
-    const auto q2 = json_str.find('"', q1 + 1U);
-    if (q2 == std::string::npos) {
-        return {};
+    const auto slash = cleaned.find('/');
+    if (slash != std::string::npos) {
+        cleaned = cleaned.substr(0, slash);
     }
-    return json_str.substr(q1 + 1U, q2 - (q1 + 1U));
+    if (!host_hdr.empty() && cleaned == host_hdr) {
+        return true;
+    }
+    const auto colon = cleaned.rfind(':');
+    const std::string origin_host = (colon != std::string::npos) ? cleaned.substr(0, colon) : cleaned;
+    if (is_loopback_addr(bind_addr)) {
+        return is_loopback_addr(origin_host);
+    }
+    return origin_host == bind_addr;
 }
 
 } // namespace
@@ -240,12 +298,20 @@ public:
 
     ~DashboardBridge() override {
         running_.store(false);
+        wake_poll_loop();
         if (listen_fd_ >= 0) {
             shutdown(listen_fd_, SHUT_RDWR);
             close(listen_fd_);
+            listen_fd_ = -1;
         }
         if (server_thread_.joinable()) {
             server_thread_.join();
+        }
+        if (wake_fds_[0] >= 0) {
+            close(wake_fds_[0]);
+        }
+        if (wake_fds_[1] >= 0) {
+            close(wake_fds_[1]);
         }
         std::lock_guard<std::mutex> lock(clients_mutex_);
         for (auto& c : clients_) {
@@ -260,9 +326,25 @@ private:
         int fd{-1};
         bool is_ws{false};
         std::vector<uint8_t> rx_buf{};
+        std::vector<uint8_t> tx_buf{};
+        std::chrono::steady_clock::time_point connected_at{std::chrono::steady_clock::now()};
+        int failed_auths{0};
+        std::chrono::steady_clock::time_point auth_cooldown_until{};
     };
 
     bool start_server() {
+        if (pipe(wake_fds_) != 0) {
+            wake_fds_[0] = -1;
+            wake_fds_[1] = -1;
+        } else {
+            for (int wfd : wake_fds_) {
+                const int fl = fcntl(wfd, F_GETFL, 0);
+                if (fl >= 0) {
+                    (void)fcntl(wfd, F_SETFL, fl | O_NONBLOCK);
+                }
+            }
+        }
+
         listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
         if (listen_fd_ < 0) {
             return false;
@@ -290,45 +372,60 @@ private:
         return true;
     }
 
-    static bool send_all(int fd, const void* data, size_t len) {
-        const uint8_t* p = static_cast<const uint8_t*>(data);
-        size_t sent = 0U;
-        while (sent < len) {
-            const ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
-            if (n < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    continue;
-                }
-                return false;
-            }
-            sent += static_cast<size_t>(n);
+    void wake_poll_loop() const noexcept {
+        if (wake_fds_[1] >= 0) {
+            const uint8_t b = 1U;
+            const ssize_t wr = write(wake_fds_[1], &b, 1U);
+            (void)wr;
         }
-        return true;
     }
 
-    static void send_ws_text(int fd, const std::string& text) {
-        std::vector<uint8_t> frame;
-        frame.reserve(text.size() + 10U);
-        frame.push_back(0x81U); // FIN + text opcode
-        if (text.size() <= 125U) {
-            frame.push_back(static_cast<uint8_t>(text.size()));
-        } else if (text.size() <= 65535U) {
-            frame.push_back(126U);
-            frame.push_back(static_cast<uint8_t>((text.size() >> 8U) & 0xFFU));
-            frame.push_back(static_cast<uint8_t>(text.size() & 0xFFU));
-        } else {
+    static void build_ws_text_frame(const std::string& text, std::vector<uint8_t>& out_frame) {
+        if (text.size() > 65535U) {
             return;
         }
-        frame.insert(frame.end(), text.begin(), text.end());
-        (void)send_all(fd, frame.data(), frame.size());
+        out_frame.push_back(0x81U); // FIN + text opcode
+        if (text.size() <= 125U) {
+            out_frame.push_back(static_cast<uint8_t>(text.size()));
+        } else {
+            out_frame.push_back(126U);
+            out_frame.push_back(static_cast<uint8_t>((text.size() >> 8U) & 0xFFU));
+            out_frame.push_back(static_cast<uint8_t>(text.size() & 0xFFU));
+        }
+        out_frame.insert(out_frame.end(), text.begin(), text.end());
+    }
+
+    static void enqueue_raw_unlocked(ClientConn& c, const uint8_t* data, size_t len) {
+        if (c.fd < 0 || len == 0U) {
+            return;
+        }
+        if (c.tx_buf.size() + len > kMaxClientTxBytes) {
+            // Backpressure protection: drop stalled client instead of blocking ROS callbacks.
+            close(c.fd);
+            c.fd = -1;
+            c.tx_buf.clear();
+            return;
+        }
+        c.tx_buf.insert(c.tx_buf.end(), data, data + len);
     }
 
     void broadcast_ws(const std::string& json_payload) {
+        std::vector<uint8_t> frame;
+        frame.reserve(json_payload.size() + 8U);
+        build_ws_text_frame(json_payload, frame);
+        if (frame.empty()) {
+            return;
+        }
         std::lock_guard<std::mutex> lock(clients_mutex_);
-        for (const auto& c : clients_) {
-            if (c.is_ws) {
-                send_ws_text(c.fd, json_payload);
+        bool any = false;
+        for (auto& c : clients_) {
+            if (c.is_ws && c.fd >= 0) {
+                enqueue_raw_unlocked(c, frame.data(), frame.size());
+                any = true;
             }
+        }
+        if (any) {
+            wake_poll_loop();
         }
     }
 
@@ -341,8 +438,21 @@ private:
         const std::string headers = raw.substr(0, hdr_end);
         const std::string ws_key = extract_header_ci(headers, "sec-websocket-key");
         const std::string upgrade = extract_header_ci(headers, "upgrade");
+        const std::string origin = extract_header_ci(headers, "origin");
+        const std::string host_hdr = extract_header_ci(headers, "host");
 
         if (!ws_key.empty() && !upgrade.empty()) {
+            if (!is_origin_allowed(origin, host_hdr, bind_addr_)) {
+                const std::string forbidden =
+                    "HTTP/1.1 403 Forbidden\r\n"
+                    "Content-Type: text/plain\r\n"
+                    "Content-Length: 14\r\n"
+                    "Connection: close\r\n\r\nOrigin denied\n";
+                enqueue_raw_unlocked(
+                    c, reinterpret_cast<const uint8_t*>(forbidden.data()), forbidden.size());
+                c.rx_buf.clear();
+                return;
+            }
             const std::string accept_src = ws_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
             const auto digest = sha1_raw(accept_src);
             const std::string accept_b64 = base64_encode(digest.data(), digest.size());
@@ -351,7 +461,7 @@ private:
                 "Upgrade: websocket\r\n"
                 "Connection: Upgrade\r\n"
                 "Sec-WebSocket-Accept: " + accept_b64 + "\r\n\r\n";
-            (void)send_all(c.fd, resp.data(), resp.size());
+            enqueue_raw_unlocked(c, reinterpret_cast<const uint8_t*>(resp.data()), resp.size());
             c.is_ws = true;
             c.rx_buf.erase(c.rx_buf.begin(), c.rx_buf.begin() + static_cast<long>(hdr_end + 4U));
             return;
@@ -374,15 +484,17 @@ private:
             content_type = "text/plain";
             body = "Dashboard assets unavailable";
         }
-        const std::string resp = status_line +
-                                 "Content-Type: " + content_type + "\r\n"
-                                 "X-Content-Type-Options: nosniff\r\n"
-                                 "Cache-Control: no-store\r\n"
-                                 "Content-Length: " + std::to_string(body.size()) + "\r\n"
-                                 "Connection: close\r\n\r\n" + body;
-        (void)send_all(c.fd, resp.data(), resp.size());
-        close(c.fd);
-        c.fd = -1;
+        const std::string resp =
+            status_line +
+            "Content-Type: " + content_type + "\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "X-Frame-Options: DENY\r\n"
+            "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:\r\n"
+            "Cache-Control: no-store\r\n"
+            "Content-Length: " + std::to_string(body.size()) + "\r\n"
+            "Connection: close\r\n\r\n" + body;
+        enqueue_raw_unlocked(c, reinterpret_cast<const uint8_t*>(resp.data()), resp.size());
+        c.rx_buf.clear();
     }
 
     void handle_ws_frames(ClientConn& c) {
@@ -423,25 +535,42 @@ private:
                 return;
             }
             if (opcode == 0x9U) { // Ping -> Pong
-                std::vector<uint8_t> pong{0x8AU, 0x00U};
-                (void)send_all(c.fd, pong.data(), pong.size());
+                const uint8_t pong[2] = {0x8AU, 0x00U};
+                enqueue_raw_unlocked(c, pong, sizeof(pong));
                 continue;
             }
             if (opcode == 0x1U) {
-                dispatch_ws_control(c.fd, msg);
+                dispatch_ws_control_unlocked(c, msg);
             }
         }
     }
 
-    void dispatch_ws_control(int client_fd, const std::string& payload) {
+    void dispatch_ws_control_unlocked(ClientConn& c, const std::string& payload) {
+        const auto send_ack_to_client = [&](const std::string& json_ack) {
+            std::vector<uint8_t> frame;
+            build_ws_text_frame(json_ack, frame);
+            enqueue_raw_unlocked(c, frame.data(), frame.size());
+        };
+
+        const auto now_tp = std::chrono::steady_clock::now();
+        if (now_tp < c.auth_cooldown_until) {
+            send_ack_to_client("{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"Rate limited: retry later\"}");
+            return;
+        }
+
         const std::string action = extract_json_field(payload, "action");
         const std::string token = extract_json_field(payload, "token");
         if (action != "ESTOP" && action != "REARM" && action != "ARM") {
-            send_ws_text(client_fd, "{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"Unsupported action\"}");
+            send_ack_to_client("{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"Unsupported action\"}");
+            return;
+        }
+        if (token.empty()) {
+            ++c.failed_auths;
+            send_ack_to_client("{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"Empty operator token rejected\"}");
             return;
         }
         if (!safety_client_->service_is_ready()) {
-            send_ws_text(client_fd, "{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"IDS service unavailable\"}");
+            send_ack_to_client("{\"msg_type\":\"control_ack\",\"accepted\":false,\"message\":\"IDS service unavailable\"}");
             return;
         }
         auto req = std::make_shared<ids_msgs::srv::SafetyCommand::Request>();
@@ -449,10 +578,25 @@ private:
         req->auth_token = token;
         req->reason = "SOC Operator WebSocket Command";
 
+        const int client_fd = c.fd;
         safety_client_->async_send_request(
             req,
-            [this](rclcpp::Client<ids_msgs::srv::SafetyCommand>::SharedFuture fut) {
+            [this, client_fd](rclcpp::Client<ids_msgs::srv::SafetyCommand>::SharedFuture fut) {
                 const auto resp = fut.get();
+                {
+                    std::lock_guard<std::mutex> lock(clients_mutex_);
+                    for (auto& cl : clients_) {
+                        if (cl.fd == client_fd) {
+                            if (resp->accepted) {
+                                cl.failed_auths = 0;
+                            } else if (++cl.failed_auths >= kMaxFailedAuthBeforeCooldown) {
+                                cl.auth_cooldown_until =
+                                    std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                            }
+                            break;
+                        }
+                    }
+                }
                 const std::string ack =
                     "{\"msg_type\":\"control_ack\",\"accepted\":" +
                     std::string(resp->accepted ? "true" : "false") +
@@ -468,59 +612,102 @@ private:
             {
                 std::lock_guard<std::mutex> lock(clients_mutex_);
                 pfds.push_back(pollfd{listen_fd_, POLLIN, 0});
+                if (wake_fds_[0] >= 0) {
+                    pfds.push_back(pollfd{wake_fds_[0], POLLIN, 0});
+                }
                 for (const auto& c : clients_) {
                     if (c.fd >= 0) {
-                        pfds.push_back(pollfd{c.fd, POLLIN, 0});
+                        const short ev = static_cast<short>(POLLIN | (!c.tx_buf.empty() ? POLLOUT : 0));
+                        pfds.push_back(pollfd{c.fd, ev, 0});
                     }
                 }
             }
             const int rc = poll(pfds.data(), pfds.size(), 50);
-            if (rc <= 0) {
-                continue;
+            if (rc < 0 && errno != EINTR) {
+                break;
             }
 
             std::lock_guard<std::mutex> lock(clients_mutex_);
-            if ((pfds[0].revents & POLLIN) != 0) {
-                const int cfd = accept(listen_fd_, nullptr, nullptr);
-                if (cfd >= 0) {
+            const auto now_tp = std::chrono::steady_clock::now();
+            size_t client_pfd_start = 1U;
+            if (wake_fds_[0] >= 0) {
+                if (pfds.size() > 1U && (pfds[1].revents & POLLIN) != 0) {
+                    uint8_t drain[64];
+                    while (read(wake_fds_[0], drain, sizeof(drain)) > 0) {}
+                }
+                client_pfd_start = 2U;
+            }
+
+            if (!pfds.empty() && (pfds[0].revents & POLLIN) != 0) {
+                while (clients_.size() < kMaxClients) {
+                    const int cfd = accept(listen_fd_, nullptr, nullptr);
+                    if (cfd < 0) {
+                        break;
+                    }
                     const int flags = fcntl(cfd, F_GETFL, 0);
                     if (flags >= 0) {
                         (void)fcntl(cfd, F_SETFL, flags | O_NONBLOCK);
                     }
-                    clients_.push_back(ClientConn{cfd, false, {}});
+                    clients_.push_back(ClientConn{cfd, false, {}, {}, now_tp, 0, {}});
                 }
             }
 
-            for (size_t i = 1U; i < pfds.size(); ++i) {
-                if ((pfds[i].revents & (POLLIN | POLLERR | POLLHUP)) == 0) {
-                    continue;
-                }
+            for (size_t i = client_pfd_start; i < pfds.size(); ++i) {
                 const int fd = pfds[i].fd;
+                const short revents = pfds[i].revents;
                 for (auto& c : clients_) {
                     if (c.fd != fd) {
                         continue;
                     }
-                    uint8_t buf[2048];
-                    const ssize_t n = recv(fd, buf, sizeof(buf), 0);
-                    if (n <= 0) {
-                        close(fd);
-                        c.fd = -1;
-                        break;
+                    if ((revents & POLLIN) != 0) {
+                        uint8_t buf[2048];
+                        const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+                        if (n <= 0) {
+                            close(fd);
+                            c.fd = -1;
+                            break;
+                        }
+                        if (c.rx_buf.size() + static_cast<size_t>(n) > kMaxClientRxBytes) {
+                            close(fd);
+                            c.fd = -1;
+                            break;
+                        }
+                        c.rx_buf.insert(c.rx_buf.end(), buf, buf + n);
+                        if (!c.is_ws) {
+                            handle_http_or_upgrade(c);
+                        } else {
+                            handle_ws_frames(c);
+                        }
                     }
-                    if (c.rx_buf.size() + static_cast<size_t>(n) > 16384U) {
-                        close(fd);
-                        c.fd = -1;
-                        break;
+                    if (c.fd >= 0 && (revents & POLLOUT) != 0 && !c.tx_buf.empty()) {
+                        const ssize_t n = send(c.fd, c.tx_buf.data(), c.tx_buf.size(), MSG_NOSIGNAL);
+                        if (n > 0) {
+                            c.tx_buf.erase(c.tx_buf.begin(), c.tx_buf.begin() + n);
+                            if (c.tx_buf.empty() && !c.is_ws) {
+                                close(c.fd);
+                                c.fd = -1;
+                            }
+                        } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                            close(c.fd);
+                            c.fd = -1;
+                        }
                     }
-                    c.rx_buf.insert(c.rx_buf.end(), buf, buf + n);
-                    if (!c.is_ws) {
-                        handle_http_or_upgrade(c);
-                    } else {
-                        handle_ws_frames(c);
+                    if (c.fd >= 0 && (revents & (POLLERR | POLLHUP)) != 0) {
+                        close(c.fd);
+                        c.fd = -1;
                     }
                     break;
                 }
             }
+
+            for (auto& c : clients_) {
+                if (c.fd >= 0 && !c.is_ws && c.tx_buf.empty() &&
+                    (now_tp - c.connected_at) > std::chrono::seconds(5)) {
+                    close(c.fd);
+                    c.fd = -1;
+                }
+            }
+
             clients_.erase(
                 std::remove_if(clients_.begin(), clients_.end(),
                                [](const ClientConn& c) { return c.fd < 0; }),
@@ -566,6 +753,7 @@ private:
     std::string dashboard_js_{};
 
     int listen_fd_{-1};
+    int wake_fds_[2]{-1, -1};
     std::atomic<bool> running_{false};
     std::thread server_thread_;
     std::mutex clients_mutex_;

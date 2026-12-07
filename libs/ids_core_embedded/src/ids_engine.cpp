@@ -59,8 +59,18 @@ const char* to_string(AttackType type) noexcept {
         return "ROGUE_PUBLISHER";
     case AttackType::kNetworkSynFlood:
         return "NET_SYN_FLOOD";
+    case AttackType::kHardwareFault:
+        return "HW_FAULT";
     }
     return "UNKNOWN";
+}
+
+void IdsConfig::apply_master_key(const std::array<uint8_t, kHmacKeyBytes>& master_key) noexcept {
+    crypto::derive_domain_subkey(master_key, "IDS-WIRE-AUTH-V1", hmac_key);
+    crypto::derive_domain_subkey(master_key, "IDS-AUDIT-CHAIN-V1", audit_hmac_key);
+    crypto::derive_domain_subkey(master_key, "IDS-WIRE-AEAD-V2", aead_key);
+    has_separate_audit_key = true;
+    allow_default_dev_key = false;
 }
 
 const char* to_string(Severity sev) noexcept {
@@ -100,14 +110,19 @@ void copy_cstr(char* dst, size_t dst_size, const char* src) noexcept {
     dst[i] = '\0';
 }
 
-IdsEngine::IdsEngine(const IdsConfig& cfg, uint32_t boot_epoch) noexcept
-    : cfg_(cfg), audit_(cfg.hmac_key, boot_epoch) {}
+IdsEngine::IdsEngine(const IdsConfig& cfg, uint32_t boot_epoch, uint16_t local_node_id) noexcept
+    : cfg_(cfg), local_node_id_(local_node_id), audit_(cfg.effective_audit_key(), boot_epoch) {
+    wire_prepared_key_.init(cfg_.hmac_key.data(), cfg_.hmac_key.size());
+}
 
 void IdsEngine::reset(uint32_t boot_epoch) noexcept {
     state_ = IdsState::kInit;
     armed_ = false;
+    next_tx_seq_ = 1U;
     cmd_tracker_.reset();
+#if IDS_ENABLE_LIDAR
     scan_tracker_.reset();
+#endif
     odom_tracker_.reset();
     last_cmd_ = TelemetryCommand{};
     last_odom_ = OdometrySample{};
@@ -119,9 +134,18 @@ void IdsEngine::reset(uint32_t boot_epoch) noexcept {
     last_odom_us_ = 0U;
     last_heartbeat_us_ = 0U;
     last_analysis_us_ = 0U;
+    cmd_changed_us_ = 0U;
+    semantic_breach_ticks_ = 0U;
+    sto_mismatch_streak_ = 0U;
+    pending_challenge_target_ = 0U;
+    pending_challenge_nonce_ = 0U;
+    last_challenge_tx_us_ = 0U;
+    has_pending_ctrl_tx_ = false;
     kalman_.reset();
     cusum_.reset();
+#if IDS_ENABLE_LIDAR
     range_checker_.reset();
+#endif
     can_guard_.reset();
     replay_guard_.reset();
     audit_.reset(boot_epoch);
@@ -134,10 +158,15 @@ void IdsEngine::reset(uint32_t boot_epoch) noexcept {
 
 void IdsEngine::configure(const IdsConfig& cfg) noexcept {
     cfg_ = cfg;
-    audit_.set_key(cfg.hmac_key);
+    wire_prepared_key_.init(cfg_.hmac_key.data(), cfg_.hmac_key.size());
+    const auto& audit_k = cfg_.effective_audit_key();
+    audit_.set_key(audit_k);
 }
 
 void IdsEngine::arm(uint64_t now_us) noexcept {
+    if (state_ == IdsState::kFaultLock || !key_provisioned_) {
+        return;
+    }
     armed_ = true;
     last_heartbeat_us_ = now_us;
     if (state_ == IdsState::kInit || state_ == IdsState::kSafeStop) {
@@ -146,6 +175,10 @@ void IdsEngine::arm(uint64_t now_us) noexcept {
 }
 
 void IdsEngine::trigger_estop(uint64_t now_us, const char* reason) noexcept {
+    if (state_ == IdsState::kFaultLock) {
+        armed_ = false;
+        return;
+    }
     trigger_security_estop(now_us,
                            AttackType::kWatchdogTimeout,
                            DetectionTier::kTier3HardwareSafety,
@@ -159,7 +192,9 @@ void IdsEngine::trigger_security_estop(uint64_t now_us,
                                        const char* source,
                                        const char* detail) noexcept {
     armed_ = false;
-    state_ = IdsState::kSafeStop;
+    if (state_ != IdsState::kFaultLock) {
+        state_ = IdsState::kSafeStop;
+    }
     DetectionEvent ev{};
     ev.timestamp_us = now_us;
     ev.attack_type = attack_type;
@@ -174,23 +209,73 @@ void IdsEngine::trigger_security_estop(uint64_t now_us,
 }
 
 bool IdsEngine::rearm(uint64_t now_us, bool authorized) noexcept {
-    if (!authorized) {
+    if (!authorized || state_ == IdsState::kFaultLock || !key_provisioned_) {
         return false;
     }
     kalman_.reset();
     cusum_.reset();
+#if IDS_ENABLE_LIDAR
     range_checker_.reset();
-    cmd_tracker_.reset();
     scan_tracker_.reset();
+#endif
+    cmd_tracker_.reset();
     odom_tracker_.reset();
+    semantic_breach_ticks_ = 0U;
     armed_ = true;
     last_heartbeat_us_ = now_us;
     state_ = IdsState::kMonitoring;
     return true;
 }
 
+bool IdsEngine::clear_hardware_fault(uint64_t now_us, bool hardware_ok) noexcept {
+    if (!hardware_ok) {
+        return false;
+    }
+    sto_mismatch_streak_ = 0U;
+    if (state_ == IdsState::kFaultLock) {
+        state_ = IdsState::kSafeStop;
+        armed_ = false;
+        last_heartbeat_us_ = now_us;
+    }
+    return true;
+}
+
+void IdsEngine::report_sto_feedback(bool commanded_allow, bool measured_high, uint64_t now_us) noexcept {
+    if (commanded_allow == measured_high) {
+        sto_mismatch_streak_ = 0U;
+        return;
+    }
+    if (sto_mismatch_streak_ < 255U) {
+        ++sto_mismatch_streak_;
+    }
+    // Two consecutive mismatched samples filter single-cycle switching transitions.
+    if (sto_mismatch_streak_ >= 2U && state_ != IdsState::kFaultLock) {
+        armed_ = false;
+        state_ = IdsState::kFaultLock;
+        DetectionEvent ev{};
+        ev.timestamp_us = now_us;
+        ev.attack_type = AttackType::kHardwareFault;
+        ev.tier = DetectionTier::kTier3HardwareSafety;
+        ev.severity = Severity::kCritical;
+        ev.confidence = 1.0F;
+        ev.metric_value = measured_high ? 1.0F : 0.0F;
+        ev.threshold = commanded_allow ? 1.0F : 0.0F;
+        copy_cstr(ev.source.data(), ev.source.size(), "sto_pin_fb");
+        std::snprintf(ev.detail.data(),
+                      ev.detail.size(),
+                      "STO hardware feedback fault: cmd=%d measured=%d -> FAULT_LOCK",
+                      commanded_allow ? 1 : 0,
+                      measured_high ? 1 : 0);
+        raise_event(ev);
+    }
+}
+
 void IdsEngine::on_command(const TelemetryCommand& cmd, uint64_t now_us) noexcept {
     cmd_tracker_.record(now_us);
+    if (!has_cmd_ || std::fabs(cmd.linear_x - last_cmd_.linear_x) > 0.08F ||
+        std::fabs(cmd.angular_z - last_cmd_.angular_z) > 0.15F) {
+        cmd_changed_us_ = now_us;
+    }
     last_cmd_ = cmd;
     last_cmd_us_ = now_us;
     has_cmd_ = true;
@@ -336,6 +421,7 @@ void IdsEngine::on_scan_ranges(const float* ranges,
                                float range_min,
                                float range_max,
                                uint64_t now_us) noexcept {
+#if IDS_ENABLE_LIDAR
     scan_tracker_.record(now_us);
     const float ego_v = has_odom_ ? last_odom_.linear_x : 0.0F;
     const float ego_w = has_odom_ ? last_odom_.angular_z : 0.0F;
@@ -360,6 +446,13 @@ void IdsEngine::on_scan_ranges(const float* ranges,
                       static_cast<double>(cfg_.scan_jump_ratio_threshold));
         raise_event(ev);
     }
+#else
+    (void)ranges;
+    (void)count;
+    (void)range_min;
+    (void)range_max;
+    (void)now_us;
+#endif
 }
 
 void IdsEngine::on_can_frame(const CanFrame& frame, uint64_t now_us) noexcept {
@@ -382,28 +475,135 @@ wire::DecodeStatus IdsEngine::ingest_wire_frame(const uint8_t* raw,
                                                   uint64_t now_us,
                                                   wire::WireFrame* out_decoded) noexcept {
     wire::WireFrame frame{};
-    const auto status = wire::decode_frame(raw, raw_len, cfg_.hmac_key, &replay_guard_, frame);
-    if (status != wire::DecodeStatus::kOk) {
+    const auto auth_status = wire::decode_frame(
+        raw, raw_len, wire_prepared_key_, nullptr, frame, &cfg_.aead_key, cfg_.require_wire_aead);
+    if (auth_status != wire::DecodeStatus::kOk) {
         ++total_wire_rejected_;
-        if (status == wire::DecodeStatus::kBadHmac || status == wire::DecodeStatus::kReplayRejected) {
-            DetectionEvent ev{};
-            ev.timestamp_us = now_us;
-            ev.attack_type =
-                (status == wire::DecodeStatus::kReplayRejected) ? AttackType::kWireReplay : AttackType::kWireAuthFailure;
-            ev.tier = DetectionTier::kTier0NetworkBus;
-            ev.severity = Severity::kCritical;
-            ev.confidence = 0.99F;
-            ev.metric_value = static_cast<float>(total_wire_rejected_);
-            ev.threshold = 0.0F;
-            copy_cstr(ev.source.data(), ev.source.size(), "wire_auth");
-            copy_cstr(ev.detail.data(),
-                      ev.detail.size(),
-                      (status == wire::DecodeStatus::kReplayRejected)
-                          ? "Replay attack: stale wire sequence rejected"
-                          : "Wire frame failed HMAC-SHA256 authentication");
-            raise_event(ev);
+        if (auth_status == wire::DecodeStatus::kBadHmac) {
+            // Rate-limit authentication failures instead of E-stopping on a
+            // single forged/malformed frame. Only escalate when the threshold
+            // is exceeded within the configured window.
+            if (now_us >= wire_auth_window_start_) {
+                if (now_us > wire_auth_window_end_) {
+                    wire_auth_window_start_ = now_us;
+                    wire_auth_window_end_ = now_us + cfg_.wire_auth_window_us;
+                    wire_auth_fail_count_ = 1U;
+                } else {
+                    ++wire_auth_fail_count_;
+                }
+            } else {
+                wire_auth_window_start_ = now_us;
+                wire_auth_window_end_ = now_us + cfg_.wire_auth_window_us;
+                wire_auth_fail_count_ = 1U;
+            }
+            if (wire_auth_fail_count_ >= cfg_.wire_auth_fail_threshold) {
+                DetectionEvent ev{};
+                ev.timestamp_us = now_us;
+                ev.attack_type = AttackType::kWireAuthFailure;
+                ev.tier = DetectionTier::kTier0NetworkBus;
+                ev.severity = Severity::kCritical;
+                ev.confidence = 0.99F;
+                ev.metric_value = static_cast<float>(wire_auth_fail_count_);
+                ev.threshold = static_cast<float>(cfg_.wire_auth_fail_threshold);
+                copy_cstr(ev.source.data(), ev.source.size(), "wire_auth");
+                copy_cstr(ev.detail.data(),
+                          ev.detail.size(),
+                          "Wire HMAC failure threshold exceeded");
+                raise_event(ev);
+                wire_auth_fail_count_ = 0U;
+            }
         }
-        return status;
+        return auth_status;
+    }
+
+    // Authenticated control frames handling reboot anti-replay sync & challenge-response
+    bool replay_ok = false;
+    if (frame.msg_type == wire::WireMsgType::kChallengeAck) {
+        uint32_t epoch = 0U;
+        uint32_t start_seq = 0U;
+        uint64_t nonce = 0ULL;
+        if (wire::unpack_session_sync(frame.payload.data(), frame.payload_len, epoch, start_seq, nonce) &&
+            pending_challenge_nonce_ != 0ULL && frame.node_id == pending_challenge_target_ &&
+            nonce == pending_challenge_nonce_) {
+            pending_challenge_nonce_ = 0ULL;
+            pending_challenge_target_ = 0U;
+            replay_guard_.resync_node(frame.node_id, epoch, frame.seq_num);
+            replay_ok = true;
+        } else {
+            replay_ok = replay_guard_.check_and_accept(frame.node_id, frame.seq_num);
+        }
+    } else if (frame.msg_type == wire::WireMsgType::kSessionSync) {
+        uint32_t epoch = 0U;
+        uint32_t start_seq = 0U;
+        uint64_t nonce = 0ULL;
+        if (wire::unpack_session_sync(frame.payload.data(), frame.payload_len, epoch, start_seq, nonce)) {
+            replay_ok = replay_guard_.try_advance_epoch(frame.node_id, epoch, frame.seq_num);
+        }
+        if (!replay_ok) {
+            replay_ok = replay_guard_.check_and_accept(frame.node_id, frame.seq_num);
+        }
+    } else if (frame.msg_type == wire::WireMsgType::kChallenge) {
+        // Rate-limited challenge responder does not mutate IDS state if replayed.
+        replay_ok = replay_guard_.check_and_accept(frame.node_id, frame.seq_num);
+        if (!replay_ok && (now_us >= last_challenge_tx_us_) &&
+            (now_us - last_challenge_tx_us_) >= 250000ULL) {
+            uint16_t target_id = 0U;
+            uint16_t challenger_id = 0U;
+            uint64_t nonce = 0ULL;
+            if (wire::unpack_challenge(
+                    frame.payload.data(), frame.payload_len, target_id, challenger_id, nonce) &&
+                (target_id == local_node_id_ || target_id == 0U)) {
+                pending_ctrl_tx_ = wire::WireFrame{};
+                pending_ctrl_tx_.msg_type = wire::WireMsgType::kChallengeAck;
+                pending_ctrl_tx_.node_id = local_node_id_;
+                pending_ctrl_tx_.seq_num = next_tx_seq_++;
+                pending_ctrl_tx_.timestamp_us = now_us;
+                pending_ctrl_tx_.payload_len = wire::pack_session_sync(
+                    audit_.boot_epoch(), next_tx_seq_, nonce,
+                    pending_ctrl_tx_.payload.data(), pending_ctrl_tx_.payload.size());
+                has_pending_ctrl_tx_ = true;
+                last_challenge_tx_us_ = now_us;
+            }
+            return wire::DecodeStatus::kReplayRejected;
+        }
+    } else {
+        replay_ok = replay_guard_.check_and_accept(frame.node_id, frame.seq_num);
+    }
+
+    if (!replay_ok) {
+        ++total_wire_rejected_;
+        DetectionEvent ev{};
+        ev.timestamp_us = now_us;
+        ev.attack_type = AttackType::kWireReplay;
+        ev.tier = DetectionTier::kTier0NetworkBus;
+        ev.severity = Severity::kCritical;
+        ev.confidence = 0.99F;
+        ev.metric_value = static_cast<float>(total_wire_rejected_);
+        ev.threshold = 0.0F;
+        copy_cstr(ev.source.data(), ev.source.size(), "wire_auth");
+        copy_cstr(ev.detail.data(),
+                  ev.detail.size(),
+                  "Replay attack: stale wire sequence rejected");
+        raise_event(ev);
+
+        if (now_us >= last_challenge_tx_us_ && (now_us - last_challenge_tx_us_) >= 250000ULL) {
+            uint64_t nonce = (now_us ^ (total_wire_rejected_ * 0x9E3779B97F4A7C15ULL) ^
+                              static_cast<uint64_t>(frame.seq_num) << 32U) |
+                             1ULL;
+            pending_challenge_target_ = frame.node_id;
+            pending_challenge_nonce_ = nonce;
+            pending_ctrl_tx_ = wire::WireFrame{};
+            pending_ctrl_tx_.msg_type = wire::WireMsgType::kChallenge;
+            pending_ctrl_tx_.node_id = local_node_id_;
+            pending_ctrl_tx_.seq_num = next_tx_seq_++;
+            pending_ctrl_tx_.timestamp_us = now_us;
+            pending_ctrl_tx_.payload_len = wire::pack_challenge(
+                frame.node_id, local_node_id_, nonce,
+                pending_ctrl_tx_.payload.data(), pending_ctrl_tx_.payload.size());
+            has_pending_ctrl_tx_ = true;
+            last_challenge_tx_us_ = now_us;
+        }
+        return wire::DecodeStatus::kReplayRejected;
     }
 
     if (out_decoded != nullptr) {
@@ -414,6 +614,28 @@ wire::DecodeStatus IdsEngine::ingest_wire_frame(const uint8_t* raw,
     switch (frame.msg_type) {
     case wire::WireMsgType::kHeartbeat:
         on_heartbeat(now_us);
+        break;
+    case wire::WireMsgType::kChallenge: {
+        uint16_t target_id = 0U;
+        uint16_t challenger_id = 0U;
+        uint64_t nonce = 0ULL;
+        if (wire::unpack_challenge(
+                frame.payload.data(), frame.payload_len, target_id, challenger_id, nonce) &&
+            (target_id == local_node_id_ || target_id == 0U)) {
+            pending_ctrl_tx_ = wire::WireFrame{};
+            pending_ctrl_tx_.msg_type = wire::WireMsgType::kChallengeAck;
+            pending_ctrl_tx_.node_id = local_node_id_;
+            pending_ctrl_tx_.seq_num = next_tx_seq_++;
+            pending_ctrl_tx_.timestamp_us = now_us;
+            pending_ctrl_tx_.payload_len = wire::pack_session_sync(
+                audit_.boot_epoch(), next_tx_seq_, nonce,
+                pending_ctrl_tx_.payload.data(), pending_ctrl_tx_.payload.size());
+            has_pending_ctrl_tx_ = true;
+        }
+        break;
+    }
+    case wire::WireMsgType::kSessionSync:
+    case wire::WireMsgType::kChallengeAck:
         break;
     case wire::WireMsgType::kCommandSample: {
         TelemetryCommand cmd{};
@@ -477,7 +699,14 @@ void IdsEngine::tick(uint64_t now_us) noexcept {
         return;
     }
 
-    // 2. Run physics Kalman & CUSUM analysis at up to 20 Hz (50ms) when streams are fresh
+    // 1b. Enforce CAN max_period_us missing-frame / ECU silence watchdogs
+    DetectionEvent can_to_ev{};
+    if (can_guard_.check_timeouts(now_us, can_to_ev)) {
+        raise_event(can_to_ev);
+        return;
+    }
+
+    // 2. Run physics Kalman, semantic steady-state, & CUSUM analysis at up to 20 Hz (50ms) when fresh
     if (now_us > last_analysis_us_ && (now_us - last_analysis_us_) < 50000ULL) {
         return;
     }
@@ -496,6 +725,18 @@ void IdsEngine::tick(uint64_t now_us) noexcept {
                 cusum_.update(k_res.vel_innovation_mps, 0.0F, cfg_.cusum_slack);
             last_cusum_ = c_score;
 
+            // Semantic mismatch guard: check post-ramp steady-state agreement & sign opposition
+            const uint64_t settle_us =
+                static_cast<uint64_t>(std::max(cfg_.actuator_tau_sec, 0.05F) * 3.0F * 1.0e6F);
+            const bool settled = (now_us >= cmd_changed_us_) && ((now_us - cmd_changed_us_) >= settle_us);
+            const float vel_err = std::fabs(gated_cmd.linear_x - last_odom_.linear_x);
+            const bool reverse_sign = (gated_cmd.linear_x * last_odom_.linear_x) < -0.15F;
+            if (reverse_sign || (settled && vel_err > cfg_.semantic_vel_tolerance_mps)) {
+                ++semantic_breach_ticks_;
+            } else {
+                semantic_breach_ticks_ = 0U;
+            }
+
             if (k_res.chi2 > cfg_.kalman_chi2_threshold) {
                 DetectionEvent ev{};
                 ev.timestamp_us = now_us;
@@ -511,6 +752,24 @@ void IdsEngine::tick(uint64_t now_us) noexcept {
                               "Kalman chi2 innovation breach: %.2f > %.2f",
                               static_cast<double>(k_res.chi2),
                               static_cast<double>(cfg_.kalman_chi2_threshold));
+                raise_event(ev);
+            } else if (semantic_breach_ticks_ >= 6U || (reverse_sign && semantic_breach_ticks_ >= 2U)) {
+                DetectionEvent ev{};
+                ev.timestamp_us = now_us;
+                ev.attack_type = AttackType::kSemanticMismatch;
+                ev.tier = DetectionTier::kTier1Deterministic;
+                ev.severity = Severity::kCritical;
+                ev.confidence = 0.94F;
+                ev.metric_value = vel_err;
+                ev.threshold = cfg_.semantic_vel_tolerance_mps;
+                copy_cstr(ev.source.data(), ev.source.size(), "semantic_guard");
+                std::snprintf(ev.detail.data(),
+                              ev.detail.size(),
+                              "Semantic cmd/odom mismatch: |%.2f - %.2f|=%.2f > %.2f",
+                              static_cast<double>(gated_cmd.linear_x),
+                              static_cast<double>(last_odom_.linear_x),
+                              static_cast<double>(vel_err),
+                              static_cast<double>(cfg_.semantic_vel_tolerance_mps));
                 raise_event(ev);
             } else if (c_score > cfg_.cusum_threshold && state_ == IdsState::kMonitoring) {
                 DetectionEvent ev{};
@@ -533,11 +792,22 @@ void IdsEngine::tick(uint64_t now_us) noexcept {
     }
 }
 
+bool IdsEngine::pop_control_tx(wire::WireFrame& out_frame) noexcept {
+    if (!has_pending_ctrl_tx_) {
+        return false;
+    }
+    out_frame = pending_ctrl_tx_;
+    has_pending_ctrl_tx_ = false;
+    return true;
+}
+
 void IdsEngine::raise_event(const DetectionEvent& ev) noexcept {
     ++total_alerts_;
     if (cfg_.auto_mitigate) {
         if (ev.severity == Severity::kCritical || ev.confidence >= 0.90F) {
-            state_ = IdsState::kSafeStop;
+            if (state_ != IdsState::kFaultLock) {
+                state_ = IdsState::kSafeStop;
+            }
             armed_ = false;
         } else if (ev.severity == Severity::kWarning && state_ == IdsState::kMonitoring) {
             state_ = IdsState::kDegraded;
@@ -577,7 +847,11 @@ EngineSnapshot IdsEngine::snapshot(uint64_t now_us) noexcept {
     snap.state = state_;
     snap.sto_allow_actuators = sto_allow_actuators();
     snap.cmd_rate_hz = cmd_tracker_.rate_hz(now_us);
+#if IDS_ENABLE_LIDAR
     snap.scan_rate_hz = scan_tracker_.rate_hz(now_us);
+#else
+    snap.scan_rate_hz = 0U;
+#endif
     snap.odom_rate_hz = odom_tracker_.rate_hz(now_us);
     snap.can_rate_hz = can_guard_.bus_rate_hz(now_us);
     snap.cmd_iat_variance = cmd_tracker_.iat_variance();

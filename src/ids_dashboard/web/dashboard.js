@@ -103,4 +103,7 @@
     }
     ws.send(JSON.stringify({ action, token }));
   };
+
+  document.getElementById('btn-estop').addEventListener('click', () => window.sendSafetyCmd('ESTOP'));
+  document.getElementById('btn-rearm').addEventListener('click', () => window.sendSafetyCmd('REARM'));
 })();

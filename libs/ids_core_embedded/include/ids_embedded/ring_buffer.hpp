@@ -107,16 +107,25 @@ private:
     alignas(64) std::atomic<size_t> tail_{0U};
 };
 
-// O(1) bounded sliding-window rate + online Welford IAT variance tracker.
-template <size_t MaxSamples = 256U>
+// O(1) bounded sliding-bucket rate + online Welford IAT variance tracker.
+template <size_t Buckets = 64U, uint64_t WindowUs = 1000000ULL>
 class RateWindowTracker {
+    static_assert(Buckets >= 4U && ((Buckets & (Buckets - 1U)) == 0U),
+                  "Buckets must be a power of 2 >= 4");
+    static_assert(WindowUs >= Buckets, "WindowUs must be >= Buckets");
+
+    static constexpr uint64_t kBucketUs = WindowUs / Buckets;
+    static constexpr size_t kMask = Buckets - 1U;
+
 public:
-    explicit RateWindowTracker(uint64_t window_us = 1000000ULL) noexcept
-        : window_us_(window_us) {}
+    RateWindowTracker() noexcept = default;
+    explicit RateWindowTracker(uint64_t /*window_us*/) noexcept {}
 
     void reset() noexcept {
-        ring_.clear();
-        overflow_count_ = 0U;
+        buckets_.fill(0U);
+        head_slot_ = 0U;
+        total_count_ = 0U;
+        initialized_buckets_ = false;
         last_ts_us_ = 0U;
         has_last_ = false;
         iat_count_ = 0U;
@@ -126,13 +135,11 @@ public:
 
     void record(uint64_t now_us) noexcept {
         evict(now_us);
-        if (ring_.full()) {
-            // Track sustained flood rate cleanly even above ring capacity.
-            ++overflow_count_;
-            uint64_t dropped = 0U;
-            (void)ring_.pop(dropped);
+        const size_t idx = static_cast<size_t>(head_slot_) & kMask;
+        if (buckets_[idx] < 65535U) {
+            ++buckets_[idx];
         }
-        (void)ring_.push(now_us);
+        ++total_count_;
 
         if (has_last_ && now_us >= last_ts_us_) {
             const double dt_sec = static_cast<double>(now_us - last_ts_us_) * 1.0e-6;
@@ -154,22 +161,34 @@ public:
     }
 
     void evict(uint64_t now_us) noexcept {
-        if (now_us <= window_us_) {
+        const uint64_t cur_slot = now_us / kBucketUs;
+        if (!initialized_buckets_) {
+            head_slot_ = cur_slot;
+            initialized_buckets_ = true;
             return;
         }
-        const uint64_t cutoff = now_us - window_us_;
-        while (!ring_.empty() && ring_.front() <= cutoff) {
-            uint64_t tmp = 0U;
-            (void)ring_.pop(tmp);
-            if (overflow_count_ > 0U) {
-                --overflow_count_;
-            }
+        if (cur_slot <= head_slot_) {
+            return;
         }
+        const uint64_t advance = cur_slot - head_slot_;
+        if (advance >= Buckets) {
+            buckets_.fill(0U);
+            total_count_ = 0U;
+            head_slot_ = cur_slot;
+            return;
+        }
+        for (uint64_t k = 1U; k <= advance; ++k) {
+            const size_t idx = static_cast<size_t>(head_slot_ + k) & kMask;
+            const uint32_t old_val = buckets_[idx];
+            total_count_ = (total_count_ >= old_val) ? (total_count_ - old_val) : 0U;
+            buckets_[idx] = 0U;
+        }
+        head_slot_ = cur_slot;
     }
 
     [[nodiscard]] uint32_t rate_hz(uint64_t now_us) noexcept {
         evict(now_us);
-        return static_cast<uint32_t>(ring_.size() + overflow_count_);
+        return total_count_;
     }
 
     [[nodiscard]] float iat_variance() const noexcept {
@@ -180,9 +199,10 @@ public:
     }
 
 private:
-    uint64_t window_us_;
-    FixedRingBuffer<uint64_t, MaxSamples> ring_{};
-    size_t overflow_count_{0U};
+    std::array<uint16_t, Buckets> buckets_{};
+    uint64_t head_slot_{0U};
+    uint32_t total_count_{0U};
+    bool initialized_buckets_{false};
     uint64_t last_ts_us_{0U};
     bool has_last_{false};
     size_t iat_count_{0U};

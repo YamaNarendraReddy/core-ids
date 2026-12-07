@@ -108,6 +108,7 @@ size_t AuditRecord::format_line(char* out, size_t cap) const noexcept {
 AuditLedgerEngine::AuditLedgerEngine(const std::array<uint8_t, kHmacKeyBytes>& key,
                                      uint32_t boot_epoch) noexcept
     : key_(key), boot_epoch_(boot_epoch) {
+    prepared_key_.init(key_.data(), key_.size());
     prev_hmac_.fill(0U);
 }
 
@@ -127,7 +128,7 @@ void AuditLedgerEngine::reset(uint32_t boot_epoch) noexcept {
 }
 
 void AuditLedgerEngine::compute_record_hmac(const AuditRecord& rec,
-                                            const std::array<uint8_t, kHmacKeyBytes>& key,
+                                            const crypto::PreparedHmacKey& prepared_key,
                                             std::array<uint8_t, kSha256DigestBytes>& out_hmac) noexcept {
     char prev_hex[65]{};
     crypto::bytes_to_hex(rec.prev_hmac.data(), rec.prev_hmac.size(), prev_hex, sizeof(prev_hex));
@@ -159,7 +160,7 @@ void AuditLedgerEngine::compute_record_hmac(const AuditRecord& rec,
         clean_detail,
         prev_hex);
     const size_t msg_len = (n > 0) ? std::min(static_cast<size_t>(n), sizeof(canonical) - 1U) : 0U;
-    crypto::hmac_sha256(key.data(), key.size(), reinterpret_cast<const uint8_t*>(canonical), msg_len, out_hmac);
+    prepared_key.compute(reinterpret_cast<const uint8_t*>(canonical), msg_len, out_hmac);
 }
 
 AuditRecord AuditLedgerEngine::append(const DetectionEvent& event) noexcept {
@@ -169,7 +170,7 @@ AuditRecord AuditLedgerEngine::append(const DetectionEvent& event) noexcept {
     rec.timestamp_us = event.timestamp_us;
     rec.event = event;
     rec.prev_hmac = prev_hmac_;
-    compute_record_hmac(rec, key_, rec.hmac);
+    compute_record_hmac(rec, prepared_key_, rec.hmac);
 
     prev_hmac_ = rec.hmac;
     ++next_index_;

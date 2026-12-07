@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Security
+- Bad-HMAC wire frames no longer force an immediate E-STOP. Authentication
+  failures are counted and only escalate after a configurable threshold
+  (default: 8 failures / 5 s), preventing an unauthenticated LAN DoS that
+  could stop the vehicle and fill the audit disk.
+- The shipped systemd unit no longer runs on the public development key. It
+  now loads the master key via `LoadCredential` and starts with
+  `--strict-keys`, and runs as a dedicated `ids` user with a reduced
+  capability set and additional sandboxing.
+- Removed the hard-coded default safety token. `auth_token` now defaults to
+  empty and the node fails closed; `strict_keys` defaults to `true`.
+- Key files are opened with `O_NOFOLLOW`, validated with `fstat`, checked for
+  ownership, and rejected when group/world-readable in strict mode. Key
+  material is zeroized after use.
+- Added a latched "key not provisioned" state so a strict-key failure cannot
+  be undone by a default-key REARM.
+- Publisher policy now covers `/cmd_vel` and the private `/cmd_vel_safe`
+  actuator topic. The plant/actuator bridge consumes only `/cmd_vel_safe`, so
+  a direct `/cmd_vel` injection can no longer command the plant. The former
+  unconditional self-name bypass was removed; own endpoints are still
+  GID-pinned, so a second publisher claiming the same node name trips the
+  spoof detector.
+- Audit log appends now use `fdatasync` and a POSIX `write` loop, so records
+  survive power loss and partial writes are handled. A partial trailing
+  record is repaired on startup, and a `fdatasync`'d `<log>.ckpt` checkpoint
+  detects silent tail truncation/deletion of already-durable records.
+
+### Changed
+- ESP32 real-time task stack sized to 24 KiB (from 40 KiB) after the
+  high-water-mark telemetry showed a 12 KiB stack had almost no headroom;
+  this keeps a measured >1.4 KiB margin on ESP32/ESP32-S3 under attack and
+  watchdog paths.
+- Audit master key is domain-separated into wire and audit subkeys.
+- Firmware/HIL attack vectors now send a burst of forged-HMAC frames so the
+  tests exercise the new rate-limited authentication-failure path.
+
+### Added
+- `LICENSE` (Apache-2.0), `SECURITY.md`, `CONTRIBUTING.md`, `CODEOWNERS`.
+- `hmac_key_file`, `safety_token`, and `strict_keys` launch arguments for the
+  ROS 2 bring-up.
+- End-to-end verification now generates a 0600 test key and runs in strict
+  mode.
+- `firmware/esp32_ids/sdkconfig.production.defaults`: strict NVS key,
+  audit-tail checkpoint, watchdog, and bench-CLI-off production overlay.
+- SROS2 provisioning now writes a signed governance/policy set with
+  per-enclave publish/subscribe/service permissions instead of default
+  permissive enclaves.
+- CAN guard supports E2E CRC-8 J1850 + alive-counter checks, per-ID scalar
+  payload bounds, and max-period watchdogs; default rules are shared by the
+  firmware, ROS 2 node, and edge daemon.
+- Dashboard WebSocket control path adds `Origin`/CSWSH validation, CSP and
+  frame-deny headers, bounded per-client TX queues, backpressure eviction,
+  and a failed-auth cooldown.
+
+### Fixed
+- SocketCAN frames are timestamped from the kernel `SO_TIMESTAMP` and mapped
+  to the steady clock, so burst timing analysis no longer depends on poll
+  scheduling jitter.
+- Wire session-sync/challenge resynchronization and prepared-HMAC-key paths
+  remove per-frame key setup and hard-coded node IDs.
+
+## [0.1.0] - 2026-12-07
+
+### Added
+- Initial multi-platform IDS reference implementation: zero-heap embedded
+  core, ESP32/ESP32-S3 firmware, RPi3 bare-metal, Linux edge daemon, and
+  ROS 2 Jazzy packages.

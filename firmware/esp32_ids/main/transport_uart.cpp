@@ -2,6 +2,7 @@
 #include "ids_embedded/sha256_hmac.hpp"
 
 #include "driver/uart.h"
+#include "driver/uart_vfs.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
 
@@ -27,8 +28,12 @@ bool UartTransport::init() noexcept {
     if (uart_param_config(port, &cfg) != ESP_OK) {
         return false;
     }
-    if (uart_driver_install(port, 1024, 0, 0, nullptr, 0) != ESP_OK) {
+    if (uart_driver_install(port, 1024, 8192, 0, nullptr, 0) != ESP_OK) {
         return false;
+    }
+    if (port == CONFIG_ESP_CONSOLE_UART_NUM) {
+        // Route ESP_LOG / stdout through the same DMA/ISR UART TX ring buffer so WIRE: and AUDIT: never interleave.
+        uart_vfs_dev_use_driver(static_cast<int>(port));
     }
     ready_ = true;
     ESP_LOGI(kTag, "UART%d WireFrame bridge active @ %d baud", CONFIG_IDS_UART_PORT, CONFIG_IDS_UART_BAUD);
@@ -107,12 +112,12 @@ void UartTransport::poll(ids::IdsEngine& engine, uint64_t now_us) noexcept {
 }
 
 void UartTransport::send_wire_frame(const ids::wire::WireFrame& frame,
-                                    const std::array<uint8_t, ids::kHmacKeyBytes>& key) noexcept {
+                                    const ids::crypto::PreparedHmacKey& prepared_key) noexcept {
     if (!ready_) {
         return;
     }
     std::array<uint8_t, ids::wire::kMaxWireFrameBytes> raw{};
-    const size_t raw_len = ids::wire::encode_frame(frame, key, raw.data(), raw.size());
+    const size_t raw_len = ids::wire::encode_frame(frame, prepared_key, raw.data(), raw.size());
     if (raw_len == 0U) {
         return;
     }

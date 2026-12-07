@@ -15,7 +15,7 @@ public:
     bool init() noexcept;
     void poll(ids::IdsEngine& engine, uint64_t now_us) noexcept;
     void send_wire_frame(const ids::wire::WireFrame& frame,
-                         const std::array<uint8_t, ids::kHmacKeyBytes>& key) noexcept;
+                         const ids::crypto::PreparedHmacKey& prepared_key) noexcept;
 
 private:
     void handle_raw_packet(const uint8_t* raw,

@@ -1,6 +1,7 @@
 #include "ids_edge/linux_net_monitor.hpp"
 #include "ids_edge/persistent_audit.hpp"
 #include "ids_edge/transports.hpp"
+#include "ids_embedded/can_guard.hpp"
 #include "ids_embedded/ids_engine.hpp"
 
 #include <atomic>
@@ -34,6 +35,9 @@ void print_usage(const char* prog) {
         "  --udp-tx <ip:port>   UDP target for signed frames (default 127.0.0.1:8888)\n"
         "  --ipc-sock <path>    Unix socket for local telemetry stream (default /tmp/ids_edge.sock)\n"
         "  --audit <path>       Keyed HMAC audit ledger path (default ids_edge_audit.log)\n"
+        "  --key-file <path>    Master 32-byte raw or 64-hex HMAC key file (HKDF split)\n"
+        "  --can-rules <csv>    Custom CAN allowlist 0xID:dlc[:min_us[:max_us]],...\n"
+        "  --strict-keys        Refuse to start without provisioned key file or env key\n"
         "  --bridge-udp-uart    Forward authenticated UDP control <-> UART telemetry verbatim\n"
         "  --uav                Use UAV 6-DOF kinematic profile\n"
         "  --once               Run single self-check tick and exit\n",
@@ -54,6 +58,9 @@ int main(int argc, char** argv) {
     uint16_t udp_tx_port = 8888U;
     std::string ipc_sock = "/tmp/ids_edge.sock";
     std::string audit_path = "ids_edge_audit.log";
+    std::string key_file;
+    std::string can_rules_csv;
+    bool strict_keys = false;
     bool bridge_udp_uart = false;
     bool is_uav = false;
     bool once = false;
@@ -79,6 +86,12 @@ int main(int argc, char** argv) {
             ipc_sock = argv[++i];
         } else if (arg == "--audit" && i + 1 < argc) {
             audit_path = argv[++i];
+        } else if (arg == "--key-file" && i + 1 < argc) {
+            key_file = argv[++i];
+        } else if (arg == "--can-rules" && i + 1 < argc) {
+            can_rules_csv = argv[++i];
+        } else if (arg == "--strict-keys") {
+            strict_keys = true;
         } else if (arg == "--bridge-udp-uart") {
             bridge_udp_uart = true;
         } else if (arg == "--uav") {
@@ -95,13 +108,25 @@ int main(int argc, char** argv) {
     cfg.platform = is_uav ? ids::PlatformKind::kUav : ids::PlatformKind::kGroundAgv;
     cfg.require_heartbeat = false;
 
-    ids::IdsEngine engine(cfg, 1U);
-    (void)engine.can_guard().add_rule(ids::CanRule{0x101U, 8U, false, 5000U, 0U});
-    (void)engine.can_guard().add_rule(ids::CanRule{0x201U, 8U, false, 5000U, 0U});
-    (void)engine.can_guard().add_rule(ids::CanRule{0x301U, 8U, false, 2000U, 0U});
-    (void)engine.can_guard().add_rule(ids::CanRule{0x180U, 8U, false, 0U, 0U});
+    std::string key_src;
+    std::string key_err;
+    if (!ids_edge::load_configured_master_key(key_file, cfg, strict_keys, key_src, key_err)) {
+        std::fprintf(stderr, "[ERROR] Key provisioning failed: %s\n", key_err.c_str());
+        return 1;
+    }
+    if (key_src == "DEV_DEFAULT") {
+        std::fprintf(stderr, "[WARN] Using dev/simulation default HMAC key (supply --key-file or IDS_HMAC_KEY_HEX for production)\n");
+    } else if (key_src == "KEY_FILE_WEAK_PERMS") {
+        std::fprintf(stderr, "[WARN] Master key file permissions are group/world-accessible (recommend chmod 600)\n");
+    }
 
-    ids_edge::PersistentAuditLog audit_file(audit_path, cfg.hmac_key);
+    ids::IdsEngine engine(cfg, 1U, 0x0020U);
+    ids::load_default_can_rules(engine.can_guard());
+    if (!can_rules_csv.empty()) {
+        (void)ids::load_can_rules_csv(can_rules_csv.c_str(), engine.can_guard());
+    }
+
+    ids_edge::PersistentAuditLog audit_file(audit_path, engine.audit_key());
     uint32_t boot_epoch = 1U;
     if (!audit_file.open_and_seed(engine.audit_ledger(), boot_epoch)) {
         std::fprintf(stderr, "[ERROR] Audit log integrity compromised or unwritable: %s\n", audit_path.c_str());
@@ -125,8 +150,20 @@ int main(int argc, char** argv) {
     const uint64_t start_us = steady_now_us();
     engine.arm(start_us);
 
-    std::printf("ids_edge_daemon active | epoch=%u | uart=%s | can=%s | udp=:%u -> %s:%u\n",
+    if (!bridge_udp_uart) {
+        ids::wire::WireFrame sync{};
+        sync.msg_type = ids::wire::WireMsgType::kSessionSync;
+        sync.node_id = engine.local_node_id();
+        sync.seq_num = engine.next_tx_seq();
+        sync.timestamp_us = start_us;
+        sync.payload_len = ids::wire::pack_session_sync(
+            boot_epoch, engine.peek_tx_seq(), 0ULL, sync.payload.data(), sync.payload.size());
+        transports.broadcast_wire_frame(sync, engine.prepared_wire_key());
+    }
+
+    std::printf("ids_edge_daemon active | epoch=%u | key=%s | uart=%s | can=%s | udp=:%u -> %s:%u\n",
                 boot_epoch,
+                key_src.c_str(),
                 transports.uart_open() ? uart_dev.c_str() : "off",
                 transports.can_open() ? can_iface.c_str() : "off",
                 udp_rx_port,
@@ -134,7 +171,6 @@ int main(int argc, char** argv) {
                 udp_tx_port);
 
     uint64_t last_net_us = 0ULL;
-    uint32_t tx_seq = 1U;
 
     while (g_running.load()) {
         const uint64_t now_us = steady_now_us();
@@ -153,11 +189,11 @@ int main(int argc, char** argv) {
                              net_ev.detail.data());
                 ids::wire::WireFrame wf{};
                 wf.msg_type = ids::wire::WireMsgType::kAlert;
-                wf.node_id = 0x0020U;
-                wf.seq_num = tx_seq++;
+                wf.node_id = engine.local_node_id();
+                wf.seq_num = engine.next_tx_seq();
                 wf.timestamp_us = now_us;
                 wf.payload_len = ids::wire::pack_alert(net_ev, wf.payload.data(), wf.payload.size());
-                transports.broadcast_wire_frame(wf, cfg.hmac_key);
+                transports.broadcast_wire_frame(wf, engine.prepared_wire_key());
                 (void)engine.audit_ledger().append(net_ev);
             }
 
@@ -165,10 +201,10 @@ int main(int argc, char** argv) {
             if (!bridge_udp_uart) {
                 ids::wire::WireFrame hb{};
                 hb.msg_type = ids::wire::WireMsgType::kHeartbeat;
-                hb.node_id = 0x0020U;
-                hb.seq_num = tx_seq++;
+                hb.node_id = engine.local_node_id();
+                hb.seq_num = engine.next_tx_seq();
                 hb.timestamp_us = now_us;
-                transports.broadcast_wire_frame(hb, cfg.hmac_key);
+                transports.broadcast_wire_frame(hb, engine.prepared_wire_key());
             }
 
             const auto snap = engine.snapshot(now_us);
@@ -197,11 +233,11 @@ int main(int argc, char** argv) {
             if (!suppress_loop) {
                 ids::wire::WireFrame wf{};
                 wf.msg_type = ids::wire::WireMsgType::kAlert;
-                wf.node_id = 0x0020U;
-                wf.seq_num = tx_seq++;
+                wf.node_id = engine.local_node_id();
+                wf.seq_num = engine.next_tx_seq();
                 wf.timestamp_us = now_us;
                 wf.payload_len = ids::wire::pack_alert(ev, wf.payload.data(), wf.payload.size());
-                transports.broadcast_wire_frame(wf, cfg.hmac_key);
+                transports.broadcast_wire_frame(wf, engine.prepared_wire_key());
             }
         }
 

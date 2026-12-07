@@ -17,8 +17,11 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include <array>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <rmw/types.h>
 #include <set>
 #include <string>
 #include <vector>
@@ -65,9 +68,10 @@ private:
 
     std::set<std::string> allowed_cmd_publishers_{};
     std::set<std::string> allowed_scan_publishers_{};
+    std::map<std::string, std::array<uint8_t, RMW_GID_STORAGE_SIZE>> pinned_gids_{};
     bool enforce_publisher_policy_{true};
+    bool enforce_gid_pinning_{true};
     std::string auth_token_{};
-    uint32_t tx_seq_{1U};
     uint64_t start_us_{0U};
     bool active_{false};
 

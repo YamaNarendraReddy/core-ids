@@ -61,6 +61,7 @@ port, dwell_s, vec_path, log_path = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 steps = []
 keepalives = []
 dos_burst = []
+auth_burst = []
 with open(vec_path, "r") as f:
     for line in f:
         line = line.strip()
@@ -71,6 +72,12 @@ with open(vec_path, "r") as f:
             keepalives.append(hex_data)
         elif label == "ATK_DOS_BURST":
             dos_burst.append(bytes.fromhex(hex_data))
+        elif label == "ATK_BAD_HMAC":
+            # Rate-limited: send the whole forged burst back-to-back so all
+            # failures fall inside the firmware's 5 s detection window.
+            if not auth_burst:
+                steps.append((label, "BURST", ""))
+            auth_burst.append(hex_data)
         else:
             steps.append((label, mode, hex_data))
 
@@ -79,7 +86,7 @@ DESCRIPTIONS = {
     "NORM_CMD": ("Valid Velocity Command (0.45 m/s)", "ON"),
     "NORM_CAN": ("Valid Allowlisted CAN Frame (0x101 DLC=8)", "ON"),
     "BIN_COBS_HB": ("Raw Binary 0x00-Delimited COBS Heartbeat", "ON"),
-    "ATK_BAD_HMAC": ("ATTACK: Forged HMAC Signature -> WIRE_AUTH_FAIL", "OFF"),
+    "ATK_BAD_HMAC": ("ATTACK: Forged HMAC Burst (8x) -> WIRE_AUTH_FAIL", "OFF"),
     "REARM_1": ("Authenticated REARM #1 -> Restoring STO", "ON"),
     "ATK_REPLAY": ("ATTACK: Stale Sequence Replay -> WIRE_REPLAY", "OFF"),
     "REARM_2": ("Authenticated REARM #2 -> Restoring STO", "ON"),
@@ -169,6 +176,10 @@ try:
         if mode == "BIN":
             # Prefix 0x00 resets any stray partial stream before raw binary COBS packet
             send_raw_all(b"\x00" + bytes.fromhex(hex_data))
+        elif mode == "BURST":
+            for hx in auth_burst:
+                os.write(fd, ("HEX:" + hx + "\n").encode("ascii"))
+                select.select([], [fd], [], 0.02)
         else:
             os.write(fd, ("HEX:" + hex_data + "\n").encode("ascii"))
 

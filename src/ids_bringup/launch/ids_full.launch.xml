@@ -4,6 +4,9 @@
   <arg name="can_interface" default="" />
   <arg name="uart_device" default="" />
   <arg name="audit_log_path" default="ids_audit.log" />
+  <arg name="hmac_key_file" default="" />
+  <arg name="safety_token" default="" />
+  <arg name="strict_keys" default="true" />
   <arg name="use_sim_plant" default="true" />
   <arg name="use_dashboard" default="true" />
 
@@ -13,6 +16,9 @@
     <param name="edge_can_interface" value="$(var can_interface)" />
     <param name="edge_uart_device" value="$(var uart_device)" />
     <param name="audit_log_path" value="$(var audit_log_path)" />
+    <param name="hmac_key_file" value="$(var hmac_key_file)" />
+    <param name="strict_keys" value="$(var strict_keys)" />
+    <param name="auth_token" value="$(var safety_token)" />
   </node>
 
   <node pkg="ids_network" exec="network_monitor_node" name="network_monitor_node" output="screen">

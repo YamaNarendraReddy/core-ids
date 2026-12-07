@@ -131,6 +131,7 @@ float CusumDetector::update(float sample, float target_mean, float slack, float 
     return score();
 }
 
+#if IDS_ENABLE_LIDAR
 void RangeConsistencyChecker::reset() noexcept {
     prev_ranges_.fill(0.0F);
     prev_count_ = 0U;
@@ -214,5 +215,6 @@ RangeConsistencyChecker::ScanReport RangeConsistencyChecker::evaluate(const floa
     has_prev_ = true;
     return rep;
 }
+#endif
 
 } // namespace ids

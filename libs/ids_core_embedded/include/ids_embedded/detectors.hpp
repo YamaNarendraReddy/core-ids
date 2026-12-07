@@ -6,6 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#ifndef IDS_ENABLE_LIDAR
+#define IDS_ENABLE_LIDAR 1
+#endif
+
 namespace ids {
 
 // Physics-based 2-DOF (linear_x, angular_z) Kalman innovation chi-square guard
@@ -59,6 +63,7 @@ private:
     float neg_stat_{0.0F};
 };
 
+#if IDS_ENABLE_LIDAR
 // Ego-motion-gated 2D LiDAR range consistency guard (prevents doorway/rotation false alerts).
 class RangeConsistencyChecker {
 public:
@@ -90,6 +95,7 @@ private:
     uint64_t prev_ts_us_{0U};
     bool has_prev_{false};
 };
+#endif
 
 } // namespace ids
 
