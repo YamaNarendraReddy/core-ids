@@ -80,8 +80,8 @@
 
 ## ドキュメント
 
-- [脅威分析・リスク評価（TARA）](docs/TARA.md)
-- [システムアーキテクチャ概要](docs/ARCHITECTURE.md)
+- [脅威分析・リスク評価（TARA）](docs/TARA.md) / [日本語版](docs/ja/TARA.md)
+- [システムアーキテクチャ概要](docs/ARCHITECTURE.md) / [日本語版](docs/ja/ARCHITECTURE.md)
 - [HILデプロイ・書き込みガイド](docs/HIL_DEPLOYMENT.md)
 - [セキュリティポリシー](SECURITY.md)
 - [コントリビューションガイド](CONTRIBUTING.md)

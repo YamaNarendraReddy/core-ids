@@ -1,5 +1,7 @@
 # System Architecture Overview
 
+English | [日本語](ja/ARCHITECTURE.md)
+
 ## 1. Layered Design
 
 1. **Shared Portable Core (`libs/ids_core_embedded`)**

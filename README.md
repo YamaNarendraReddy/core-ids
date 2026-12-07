@@ -54,6 +54,6 @@ Designed against **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-1 / IEC 61508
 ---
 
 ## Documentation
-- [Threat Analysis & Risk Assessment (TARA)](docs/TARA.md)
-- [System Architecture Overview](docs/ARCHITECTURE.md)
+- [Threat Analysis & Risk Assessment (TARA)](docs/TARA.md) / [日本語](docs/ja/TARA.md)
+- [System Architecture Overview](docs/ARCHITECTURE.md) / [日本語](docs/ja/ARCHITECTURE.md)
 - [Hardware-in-the-Loop Deployment & Flashing Guide](docs/HIL_DEPLOYMENT.md)

@@ -1,5 +1,7 @@
 # Threat Analysis and Risk Assessment (TARA) & Standards Traceability
 
+English | [日本語](ja/TARA.md)
+
 **System:** Multi-Tier Cyber-Physical Intrusion Detection & Safe-Stop System (IDS)  
 **Target Environments:** Baremetal MCU (ESP32 / ESP32-S3), Baremetal SoC (BCM2837 RPi3), Embedded Linux Edge Daemon (Raspberry Pi 3/4/5 & NVIDIA Jetson), and ROS 2 Jazzy  
 **Applicable Standards:**
