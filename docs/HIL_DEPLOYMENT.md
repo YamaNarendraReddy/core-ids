@@ -116,24 +116,40 @@ source install/setup.bash
 # Provision SROS2 DDS-Security keystore & enclaves
 ./install/ids_bringup/lib/ids_bringup/setup_sros2.sh /home/indra/ids/sros2_keystore
 
+# Create a development master key (production: use /etc/ids/master.key root:root 0400)
+mkdir -p ~/.config/ids && chmod 700 ~/.config/ids
+head -c 32 /dev/urandom > ~/.config/ids/master.key && chmod 600 ~/.config/ids/master.key
+
+# The node fails closed on an empty safety token and on strict-key failure.
+export IDS_SAFETY_TOKEN="$(head -c 24 /dev/urandom | base64)"
+
 # Launch full IDS stack + Safety Gate + Network/CAN Monitor + SOC Server
-ros2 launch ids_bringup ids_full.launch.xml can_interface:=vcan0
+ros2 launch ids_bringup ids_full.launch.xml \
+  can_interface:=vcan0 \
+  hmac_key_file:="$HOME/.config/ids/master.key" \
+  safety_token:="$IDS_SAFETY_TOKEN"
 ```
 
 Verify audit ledger integrity at any time:
 ```bash
-./install/ids_core/lib/ids_core/verify_audit_log ids_audit.log
+./install/ids_core/lib/ids_core/verify_audit_log \
+  --key-file "$HOME/.config/ids/master.key" --strict-keys ids_audit.log
+```
 
-# Production deployment with provisioned master HMAC key (HKDF-split wire vs audit subkeys):
-./install/ids_core/lib/ids_core/verify_audit_log --key-file /etc/ids/master.key --strict-keys ids_audit.log
+Production deployment uses the same flags with the root-owned credential:
+```bash
+./install/ids_core/lib/ids_core/verify_audit_log \
+  --key-file /etc/ids/master.key --strict-keys /var/log/ids/edge_audit.log
 ```
 
 ---
 
 ## 5. Production Hardening Profile
 
-The defaults are tuned so simulation and bench HIL work out of the box. A
-production unit must apply the following controls.
+The defaults keep simulation and bench HIL convenient, but security-critical
+inputs deliberately fail closed: an empty ROS 2 `auth_token` aborts configure,
+and `strict_keys: true` requires a provisioned master key. Supply both for any
+real launch. A production unit must also apply the following controls.
 
 ### 5.1 ESP32 / ESP32-S3 (Zone 0)
 
