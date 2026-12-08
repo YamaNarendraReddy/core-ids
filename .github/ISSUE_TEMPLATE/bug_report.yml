@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
+name: Bug Report
+description: Report a deterministic runtime, build, or hardware bug in Kore-IDS
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Layer
+      options:
+        - libs/ids_core_embedded (Baremetal Core)
+        - firmware/rpi3_baremetal (AArch64 BCM2837)
+        - firmware/esp32_ids (ESP32 / ESP32-S3)
+        - platform/linux_edge_ids (Edge Daemon)
+        - src/ (ROS 2 Jazzy Companion)
+        - Documentation / CI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description & Reproduction Steps
+      description: Please include toolchain versions, target board, and exact command/logs.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Commit/tag, OS, ESP-IDF version, toolchain..."
+    validations:
+      required: true

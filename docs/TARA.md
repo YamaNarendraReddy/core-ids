@@ -1,8 +1,8 @@
-# Threat Analysis and Risk Assessment (TARA) & Standards Traceability
+# Kore-IDS Threat Analysis & Risk Assessment (TARA) & Standards Traceability
 
 English | [日本語](ja/TARA.md)
 
-**System:** Multi-Tier Cyber-Physical Intrusion Detection & Safe-Stop System (IDS)  
+**System:** Kore-IDS (`kore-ids`) — Baremetal-First Cyber-Physical Intrusion Detection & Safe-Stop System  
 **Target Environments:** Baremetal MCU (ESP32 / ESP32-S3), Baremetal SoC (BCM2837 RPi3), Embedded Linux Edge Daemon (Raspberry Pi 3/4/5 & NVIDIA Jetson), and ROS 2 Jazzy  
 **Applicable Standards:**
 - **IEC 62443-4-2** (Technical Security Requirements for IACS Components — SL-2 Target)

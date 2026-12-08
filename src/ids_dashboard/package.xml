@@ -5,7 +5,7 @@
   <version>2.0.0</version>
   <description>Hardened zero-external-dependency C++20 HTTP+WebSocket SOC server and offline telemetry UI</description>
   <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>

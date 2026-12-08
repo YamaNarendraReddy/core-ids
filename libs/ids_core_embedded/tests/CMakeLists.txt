@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
 cmake_minimum_required(VERSION 3.16)
 
 add_executable(ids_test_core test_core.cpp)

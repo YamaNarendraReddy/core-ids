@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
 set -euo pipefail
 
-WS_DIR="${1:-/home/indra/ids}"
+_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_WS="$(pwd)"
+for _cand in "$(cd "$_SELF_DIR/../../../.." 2>/dev/null && pwd)" "$(cd "$_SELF_DIR/../../.." 2>/dev/null && pwd)" "$(pwd)"; do
+  if [[ -f "$_cand/install/setup.bash" ]]; then
+    DEFAULT_WS="$_cand"
+    break
+  fi
+done
+WS_DIR="${1:-$DEFAULT_WS}"
 AUDIT_FILE="/tmp/ros2_e2e_audit.log"
 KEY_FILE="/tmp/e2e_master.key"
 rm -f "$AUDIT_FILE" "$KEY_FILE"
@@ -95,7 +105,7 @@ PIDS="$PIDS $!"
 sleep 2.0
 
 echo "[2/6] Verifying Hardened SOC HTTP server (no python http.server)..."
-curl -fsS http://127.0.0.1:18080/ | grep -q "CYBER-PHYSICAL IDS"
+curl -fsS http://127.0.0.1:18080/ | grep -q "KORE-IDS"
 curl -fsS http://127.0.0.1:18080/dashboard.js | grep -q "sendSafetyCmd"
 
 echo "[3/6] Verifying normal MONITORING state and /cmd_vel SafetyGate pass-through..."
@@ -149,7 +159,7 @@ ROS_SECURITY_STRATEGY=Enforce \
 SROS_DASH_PID="$!"
 
 sleep 1.4
-curl -fsS http://127.0.0.1:18081/ | grep -q "CYBER-PHYSICAL IDS"
+curl -fsS http://127.0.0.1:18081/ | grep -q "KORE-IDS"
 kill -TERM "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
 wait "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
 grep -q "Found security directory: /tmp/test_sros2_keystore/enclaves/ids_core" /tmp/e2e_sros2_core.log

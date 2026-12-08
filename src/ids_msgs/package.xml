@@ -5,7 +5,7 @@
   <version>2.0.0</version>
   <description>Typed ROS 2 message and service definitions for Cyber-Physical IDS</description>
   <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>

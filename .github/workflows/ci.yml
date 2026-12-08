@@ -1,4 +1,7 @@
-name: Multi-Platform IDS Verification
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
+name: Kore-IDS Verification
 
 on:
   push:

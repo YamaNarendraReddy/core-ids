@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #ifndef ESP32_IDS_TRANSPORT_UART_HPP
 #define ESP32_IDS_TRANSPORT_UART_HPP
 

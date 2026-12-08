@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
 idf_component_register(
     SRCS
         "app_main.cpp"

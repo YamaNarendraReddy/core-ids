@@ -5,7 +5,7 @@
   <version>2.0.0</version>
   <description>Dependency-free Tier 0 Linux /proc and SocketCAN IDS monitor for ROS 2 Jazzy</description>
   <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

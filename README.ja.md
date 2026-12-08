@@ -1,6 +1,6 @@
-# 産業グレード・マルチプラットフォーム サイバーフィジカルIDS
+# Kore-IDS（kore-ids）— ベアメタル指向 サイバーフィジカルIDS
 
-**ベアメタルMCU/SoC（ESP32 / ESP32-S3 / RPi3 AArch64）**、**組込みLinuxエッジゲートウェイ（Raspberry Pi 3/4/5、NVIDIA Jetson）**、**ROS 2 Jazzy** を対象とした、決定論的・ゼロヒープ・標準規格指向の侵入検知および能動型セーフストップ（Safe-Stop）システムです。
+**ベアメタルSoC（RPi3 AArch64 MMIO）およびMCU（ESP32 / ESP32-S3）**を中核（Zone 0）に据え、任意のコンパニオンとして**組込みLinuxエッジゲートウェイ（KoraOS / Raspberry Pi 3/4/5 / NVIDIA Jetson）**および **ROS 2 Jazzy** を統合した、決定論的・ゼロヒープ・標準規格指向の侵入検知・能動型セーフストップ（Safe-Stop）システムです。
 
 **IEC 62443-4-2**、**ISO/SAE 21434**、**ISO 13849-1 / IEC 61508** の安全分離、**IPA/METI IoTセキュリティガイドライン**、**MISRA / AUTOSAR C++** の決定論的コーディング規約を設計指針として整合させています（規格認証の取得を保証するものではありません）。
 
@@ -22,20 +22,20 @@
 
 ## アーキテクチャ
 
-1. **[libs/ids_core_embedded](libs/ids_core_embedded)** — ポータブルなゼロヒープC++20コア（`-fno-exceptions -fno-rtti`）
+1. **[libs/ids_core_embedded](libs/ids_core_embedded)** — ポータブル・ゼロヒープC++20ベアメタルコア（`-fno-exceptions -fno-rtti`）
    - $O(1)$ 固定容量スライディングウィンドウ・レート/IATトラッカー（`FixedRingBuffer`、`RateWindowTracker`、`LockFreeSpscQueue`）
    - 物理モデルに基づく2自由度/3チャネル **カルマンイノベーション $\chi^2$ 検出器** と UAV の傾き/ジャイロガード
    - 両側 **CUSUM** ドリフト検出器と自己運動ゲート付きLiDAR整合性チェッカー（`RangeConsistencyChecker`）
    - **CAN / TWAIバスガード**（`CanBusGuard` — ID許可リスト、DLC検証、フレーム間隔、フラッド上限、E2E CRC-8/アライブカウンタ、ペイロード上下限）
    - **認証付きバイナリWireプロトコル**（`IdsWireFrame`: COBS + CRC32 + 128-bit HMAC-SHA256 + `ReplayGuard`、RFC 8439 ChaCha20-Poly1305 AEAD v2対応）
    - **鍵付きHMAC-SHA256チェーン監査台帳**（`AuditLedgerEngine`）。ブートエポックにより再起動後もチェーンを継続
-2. **[firmware/esp32_ids](firmware/esp32_ids)** — **ESP32 / ESP32-S3** 向け ESP-IDF v5.5.4 ファームウェア
+2. **[firmware/rpi3_baremetal](firmware/rpi3_baremetal)** — OSレスAArch64 BCM2837 MMIOベアメタルターゲット（アイデンティティMMU、PL011 UART0、ARM Generic Timer、GPIO STO、PMウォッチドッグ）。`qemu-system-aarch64 -M raspi3b` で [verify_qemu_raspi3b.sh](firmware/rpi3_baremetal/verify_qemu_raspi3b.sh) により検証
+3. **[firmware/esp32_ids](firmware/esp32_ids)** — **ESP32 / ESP32-S3** 向け ESP-IDF v5.5.4 Zone 0 ファームウェア
    - フェイルクローズなハードウェア **STO GPIO**（`GPIO_MODE_INPUT_OUTPUT` による電気的ピン帰還 `PIN_FB`）、`esp_task_wdt` ウォッチドッグ、静的タスク割当（`24576`バイトスタック、実測ハイウォーターマークに基づき決定）、**UART + TWAI CAN + WiFi UDP** トランスポート
    - 検証スクリプト: [run_esp32sim_verify.sh](firmware/esp32_ids/sim_tests/run_esp32sim_verify.sh)、[run_hil_uart_verify.sh](firmware/esp32_ids/sim_tests/run_hil_uart_verify.sh)、[visual_hil_check.sh](firmware/esp32_ids/sim_tests/visual_hil_check.sh)、[verify_ros2_esp32_bridge.sh](firmware/esp32_ids/sim_tests/verify_ros2_esp32_bridge.sh)
-3. **[firmware/rpi3_baremetal](firmware/rpi3_baremetal)** — OSレスのAArch64 BCM2837 MMIOベアメタル参照実装（アイデンティティMMU、PL011 UART0、ARM Generic Timer、GPIO STO、PMウォッチドッグ）。`qemu-system-aarch64 -M raspi3b` で [verify_qemu_raspi3b.sh](firmware/rpi3_baremetal/verify_qemu_raspi3b.sh) により検証
-4. **[platform/linux_edge_ids](platform/linux_edge_ids)** — **Raspberry Pi / NVIDIA Jetson / Linux** 向けポータブル `systemd` C++20エッジデーモン
+4. **[platform/linux_edge_ids](platform/linux_edge_ids)** *(コンパニオン Linux エッジゲートウェイ)* — **KoraOS / Raspberry Pi / NVIDIA Jetson / Linux** 向けポータブル `systemd` C++20エッジデーモン
    - Raw **SocketCAN**（`can0`/`vcan0`、カーネル `SO_TIMESTAMP` 対応）、**UART**（`0x00`区切りCOBS + `WIRE:<hex>`）、**UDP**、Linux `/proc/net/tcp`（`SYN_RECV`）および `/proc/net/dev` 監視、HMAC監査ログの再起動継続、Unix IPC（`edge_status` / `mcu_status` JSON）、任意の `--bridge-udp-uart` ROS 2ブリッジ
-5. **[src/](src)** — **ROS 2 Jazzy** ワークスペース（`ids_msgs`、`ids_core`、`ids_network`、`ids_dashboard`、`ids_attacks`、`ids_bringup`）
+5. **[src/](src)** *(コンパニオン ROS 2 Jazzy ミドルウェア & SOC)* — **ROS 2 Jazzy** ワークスペース（`ids_msgs`、`ids_core`、`ids_network`、`ids_dashboard`、`ids_attacks`、`ids_bringup`）
    - `rclcpp_lifecycle::LifecycleNode`、インライン **Safety Gate**（`/cmd_vel_raw -> /cmd_vel_safe`。プラントはゲート済みトピックのみ購読）、**ROS 2グラフ / パブリッシャGIDポリシーガード**、`diagnostic_msgs/DiagnosticArray`、**SROS2** 署名付きパーミッション、外部依存ゼロの堅牢なC++20 HTTP+WebSocket SOCサーバ
 
 ---

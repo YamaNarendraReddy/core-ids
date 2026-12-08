@@ -23,7 +23,7 @@ libs/*/build/
 *.vcd
 *.pcap
 sros2_keystore/
-agy.txt
+*.tmp
 
 # Editor / Python / OS
 __pycache__/

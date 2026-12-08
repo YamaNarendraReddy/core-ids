@@ -5,7 +5,7 @@
   <version>2.0.0</version>
   <description>Industry-grade ROS 2 Jazzy Lifecycle IDS, Safety Gate, Graph Policy Guard, and Edge Bridge</description>
   <maintainer email="narendrayama602@gmail.com">Yama Narendra Reddy</maintainer>
-  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

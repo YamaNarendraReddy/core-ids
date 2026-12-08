@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #ifndef IDS_CORE_IDS_LIFECYCLE_NODE_HPP
 #define IDS_CORE_IDS_LIFECYCLE_NODE_HPP
 

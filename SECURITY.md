@@ -1,11 +1,11 @@
-# Security Policy
+# Security Policy — Kore-IDS (`kore-ids`)
 
 ## Supported Versions
 
 | Version | Supported |
 | ------- | --------- |
-| `main` (pre-1.0) | Security fixes on a best-effort basis |
-| 1.x | Yes, once tagged |
+| `main` (v2.x) | Security fixes on a best-effort basis |
+| Release tags (`v2.x`) | Yes |
 
 ## Reporting a Vulnerability
 

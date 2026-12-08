@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #include "ids_edge/linux_net_monitor.hpp"
 #include "ids_edge/transports.hpp"
 #include "ids_embedded/can_guard.hpp"

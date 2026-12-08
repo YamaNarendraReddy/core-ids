@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
 # Unified multi-platform verification. Usable locally and from CI.
 #
 #   ./scripts/verify_all.sh                      # all suites

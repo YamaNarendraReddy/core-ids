@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright (C) 2026 Yama Narendra Reddy */
+
 .section ".text.boot"
 .global _start
 

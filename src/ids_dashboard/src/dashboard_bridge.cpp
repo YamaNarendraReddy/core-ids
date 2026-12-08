@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #include "ids_msgs/msg/detection_event.hpp"
 #include "ids_msgs/msg/system_status.hpp"
 #include "ids_msgs/srv/safety_command.hpp"

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
 set -euo pipefail
 
-KEYSTORE_DIR="${1:-/home/indra/ids/sros2_keystore}"
+KEYSTORE_DIR="${1:-$(pwd)/sros2_keystore}"
 
 if ! command -v ros2 >/dev/null 2>&1; then
   echo "ros2 CLI not found in PATH — source /opt/ros/jazzy/setup.bash first."

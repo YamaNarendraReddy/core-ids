@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
 idf_component_register(
     SRCS
         "../../../../libs/ids_core_embedded/src/sha256_hmac.cpp"

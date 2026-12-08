@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #ifndef RPI3_BAREMETAL_MMIO_BCM2837_HPP
 #define RPI3_BAREMETAL_MMIO_BCM2837_HPP
 

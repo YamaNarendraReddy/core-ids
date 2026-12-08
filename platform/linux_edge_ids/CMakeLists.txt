@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
 cmake_minimum_required(VERSION 3.16)
 project(linux_edge_ids VERSION 1.0.0 LANGUAGES CXX)
 

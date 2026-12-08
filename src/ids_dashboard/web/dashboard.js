@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 (function () {
   const rateHistory = new Array(60).fill(0);
   const chi2History = new Array(60).fill(0);

@@ -6,8 +6,18 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-- Nothing yet.
+### Changed
+- Rebranded project to **Kore-IDS (`kore-ids`)** with a baremetal-first
+  positioning (`libs/ids_core_embedded`, `firmware/rpi3_baremetal`,
+  `firmware/esp32_ids`) alongside companion Linux edge (`platform/linux_edge_ids`)
+  and ROS 2 Jazzy (`src/`) bridge layers.
+- Harmonized ROS 2 `package.xml` metadata licenses (`MIT` -> `Apache-2.0`) to
+  match root `LICENSE` and added `SPDX-License-Identifier: Apache-2.0` headers
+  across source files, CMake manifests, scripts, web assets, and GitHub CI.
+- Replaced hardcoded `/home/indra/ids` paths in `e2e_verify_ros2.sh`,
+  `setup_sros2.sh`, and `docs/HIL_DEPLOYMENT.md` with portable path discovery.
+- Added `.github/PULL_REQUEST_TEMPLATE.md` and `.github/ISSUE_TEMPLATE/`
+  (bug report form + private security advisory redirect).
 
 ## [2.0.1] - 2026-12-07
 

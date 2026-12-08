@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
 # Physical hardware HIL runner for the ESP32 / ESP32-S3 IDS firmware.
 #
 # This script is intentionally separate from scripts/verify_all.sh: the

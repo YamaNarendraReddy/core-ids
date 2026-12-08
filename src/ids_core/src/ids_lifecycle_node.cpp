@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Yama Narendra Reddy
+
 #include "ids_core/ids_lifecycle_node.hpp"
 #include "ids_embedded/can_guard.hpp"
 #include "ids_embedded/sha256_hmac.hpp"
