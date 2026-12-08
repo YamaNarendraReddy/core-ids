@@ -84,6 +84,8 @@
 - **Arduino IDE（`esp32:esp32:esp32`）:** Flash `328,741 B`（`25%`）、グローバル DRAM `29,168 B`（`8%`）。
 - **Linuxエッジデーモン:** `valgrind` でリーク `0 bytes in 0 blocks`（`221 allocs, 221 frees`、`0 errors`）。
 
+![ESP32-D0WDQ6 実機シリアルテレメトリ・侵入検知応答・ベンチマーク結果](docs/images/esp32_hw_benchmark_serial.png)
+
 詳細は **[docs/MEMORY_AND_PERF.md](docs/MEMORY_AND_PERF.md)** を参照してください。
 
 ---

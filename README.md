@@ -150,6 +150,8 @@ Interactive ESP32 DevKit serial attack injection commands on `/dev/ttyUSB0`: `at
 - **Arduino IDE (`esp32:esp32:esp32`):** `328,741 B` Flash (`25%`), `29,168 B` global DRAM (`8%`, leaving `298,512 B`).
 - **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`221 allocs, 221 frees`, `0 errors`).
 
+![Live ESP32-D0WDQ6 Hardware Telemetry, Intrusion Response, and Host Benchmark](docs/images/esp32_hw_benchmark_serial.png)
+
 Full breakdown and before/after optimizations: **[docs/MEMORY_AND_PERF.md](docs/MEMORY_AND_PERF.md)**.
 
 ---
