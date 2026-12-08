@@ -89,6 +89,58 @@ if (kore_ids_intrusion_active(&g_ids)) { /* cut motor STO + activate D2 buzzer *
 
 ---
 
+## Detectable Attacks & Safety Responses (4 Tiers, 17 Classes)
+
+Kore-IDS detects **17 attack and hardware-fault types** (`ids::AttackType` in [types.hpp](libs/ids_core_embedded/include/ids_embedded/types.hpp)) across 4 defense-in-depth tiers:
+
+### Tier 0 — Protocol, Bus & Network Intrusion Guards
+
+| Attack Identifier | Detection Mechanism & Default Threshold | Platform Scope |
+|---|---|---|
+| `WIRE_AUTH_FAIL` (`kWireAuthFailure`) | COBS + CRC-32 + 128-bit **HMAC-SHA256** (and ChaCha20-Poly1305 AEAD v2); escalates when failures hit `wire_auth_fail_threshold` (`8`) inside `wire_auth_window_us` (`5 s`) to resist single-packet unauthenticated DoS trips. | Core / ESP32 |
+| `WIRE_REPLAY` (`kWireReplay`) | `ReplayGuard` enforces monotonic `(node_id, boot_epoch, seq_num)` sliding window with challenge-nonce resync. | Core / ESP32 |
+| `CAN_FLOOD` (`kCanFlood`) | 1-second sliding CAN rate monitor (`> can_max_rate_hz`, default `500 Hz`) and ESP32 TWAI RX error overflow detection. | Core / ESP32 TWAI / Linux SocketCAN |
+| `CAN_UNAUTH_ID` (`kCanUnauthorizedId`) | Strict allowlist verification against configured CAN arbitration IDs (`0x101`, `0x201`, `0x301`, `0x180` default). | Core / ESP32 / Linux Edge |
+| `CAN_DLC_MISMATCH` (`kCanDlcMismatch`) | Validates incoming CAN `dlc` against per-ID `expected_dlc`. | Core / ESP32 |
+| `CAN_TIMING` (`kCanTimingAnomaly`) | Flags both early injection floods (`dt < min_period_us`, Warning) and silent ECU dropouts (`silent_us > max_period_us`, Critical). | Core / ESP32 |
+| CAN E2E / Signal Bounds (`SEMANTIC_MISMATCH` / `ROGUE_BOUNDS`) | Validates low-nibble alive counter + CRC-8 J1850 (`check_e2e`) and signed 16-bit payload bounds `[min_i16, max_i16]`. | Core / ESP32 |
+| `NET_SYN_FLOOD` (`kNetworkSynFlood`) & RX DoS (`kDosRate`) | Inspects `/proc/net/tcp` `SYN_RECV` socket queues and `/proc/net/dev` RX byte rate + traffic CUSUM. | Linux Edge (RPi / Jetson / KoraOS) |
+
+### Tier 1 — Deterministic Command, Envelope & Publisher Guards
+
+| Attack Identifier | Detection Mechanism & Default Threshold | Platform Scope |
+|---|---|---|
+| `DOS_RATE` (`kDosRate`) | `RateWindowTracker` triggers when `/cmd_vel` frequency exceeds `dos_rate_hz` (`100 Hz` default). | Core / ESP32 |
+| `ROGUE_BOUNDS` (`kRogueBounds`) | Catches `NaN`/`Inf` velocity commands and envelope breaches (`|vx| > 1.0 m/s`, `|wz| > 2.5 rad/s`, UAV climb `> 2.5 m/s`). | Core / ESP32 |
+| `IMU_DESTABILIZED` (`kImuDestabilized`) | Trips on roll/pitch gyro norm `> 4.5 rad/s` (`max_gyro_norm_rps`) or UAV attitude tilt `> 0.61 rad` (`max_tilt_rad`). | Core / ESP32 |
+| `SEMANTIC_MISMATCH` (`kSemanticMismatch`) | Detects reverse command vs odometry sign (`cmd_vx * odom_vx < -0.15`, 2 ticks) or post-ramp steady-state mismatch `> 0.45 m/s` (6 ticks). | Core / ESP32 |
+| `SENSOR_SPOOF` (`kSensorSpoof`) | Ego-motion-gated planar **LiDAR** scan-jump consistency checker (`RangeConsistencyChecker`, active when `IDS_ENABLE_LIDAR=1`). | Host / Gateway / RPi3 |
+| `ROGUE_PUB` (`kRoguePublisher`) | Verifies ROS 2 topic publisher allowlists and enforces **DDS endpoint GID pinning** on `/cmd_vel_raw`, `/cmd_vel`, and `/cmd_vel_safe`. | ROS 2 Jazzy Companion |
+
+### Tier 2 — Statistical Physics Anomaly Detectors
+
+| Attack Identifier | Detection Mechanism & Default Threshold | Platform Scope |
+|---|---|---|
+| `KALMAN_CHI_SQ` (`kKalmanChiSq`) | 2-DOF (`linear_x`, `angular_z`) gated Kalman filter fusing command input, wheel odometry, and IMU yaw rate (`chi2 > 11.34`, $df=3, p=0.01$). | Core / ESP32 |
+| `CUSUM_DRIFT` (`kCusumDrift`) | Two-sided cumulative sum (`CusumDetector`, `score > 1.8`) catching slow, sub-threshold kinematic/odometry drift attacks. | Core / ESP32 |
+
+### Tier 3 — Hardware Watchdog & STO Interlock Faults
+
+| Attack Identifier | Detection Mechanism & Default Threshold | Platform Scope |
+|---|---|---|
+| `WATCHDOG_TIMEOUT` (`kWatchdogTimeout`) | Fail-closed heartbeat timeout (`> heartbeat_timeout_us`, `1.5 s` default when `require_heartbeat=true`). | Core / ESP32 |
+| `HW_FAULT` (`kHardwareFault`) | Two consecutive mismatches between commanded STO state and electrical GPIO pin readback (`report_sto_feedback()` -> `FAULT_LOCK`). | Core / ESP32 |
+
+### State Machine & Physical Responses
+
+- **Warning (`MONITORING -> DEGRADED`):** e.g., early `CUSUM_DRIFT` or `CAN_TIMING` early-frame — keeps actuators enabled while clamping output velocity to **50%**.
+- **Critical (`-> SAFE_STOP`):** Cuts `sto_allow_actuators()` to `false` (motor `STO_EN` GPIO `LOW`, filtered output `(0, 0)`, or `-0.2 m/s` controlled UAV hover-descent), activates intrusion buzzer/alarm (e.g., **`D2` / `GPIO 2` `HIGH`**), and appends a chained **HMAC-SHA256 `AUDIT:` record**.
+- **Hardware Tamper (`-> FAULT_LOCK`):** Latches motors off until `clear_hardware_fault()` and authorized `rearm()`.
+
+Interactive ESP32 DevKit serial attack injection commands on `/dev/ttyUSB0`: `attack rogue`, `attack flood`, `attack spoof`, `attack drift`, `attack can`, `buzzer test`, and `rearm`.
+
+---
+
 ## Verified Performance & Footprint
 
 - **Embedded Core (`ids_benchmark`, `100,000` frames, Host Release):** `0.179 us` mean latency (`P50: 0.138 us`, `P99: 0.279 us`), **`4,332,632 frames/sec`**, `0` heap allocations on hot path (`ASan+UBSan` + strict ISO C11 `test_c_api` + `cppcheck` clean).

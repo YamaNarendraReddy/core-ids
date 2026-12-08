@@ -53,13 +53,38 @@
 
 ---
 
+## クイック統合（`#include <kore-ids.h>`）
+
+外部の **Arduino IDE**・**ESP-IDF**・**PlatformIO**・**C11**・**C++20** プロジェクトへ単一ヘッダで組み込めます:
+
+- **Arduino IDE / `arduino-cli`:** `libs/ids_core_embedded` を追加し、`#include <kore-ids.h>` と `Examples -> Kore-IDS -> ESP32_DevKit_Rover_Buzzer` を使用（`--fqbn esp32:esp32:esp32`）。
+- **ESP-IDF + `esptool` CLI:** `EXTRA_COMPONENT_DIRS` に `libs/ids_core_embedded` を指定 — 詳細・D2（`GPIO 2`）ブザー実機例は [examples/esp32_devkit_rover_buzzer/README.md](examples/esp32_devkit_rover_buzzer/README.md) を参照。
+
+---
+
+## 検知可能な攻撃・異常種別（4階層・17クラス）
+
+| 階層 | 検知対象 (`AttackType`) | 主な検知ロジック・閾値 |
+|---|---|---|
+| **Tier 0** バス/通信 | `WIRE_AUTH_FAIL`, `WIRE_REPLAY`, `CAN_FLOOD`, `CAN_UNAUTH_ID`, `CAN_DLC_MISMATCH`, `CAN_TIMING`, CAN E2E/Bounds, `NET_SYN_FLOOD` | COBS+CRC32+HMAC-SHA256 / ChaCha20-Poly1305 AEAD 検証、8回/5s 失敗閾値、単調 `ReplayGuard`、CAN ID許可リスト・DLC・E2E CRC-8・周期監視（`500 Hz` 上限）、Linux `/proc/net/tcp` `SYN_RECV` |
+| **Tier 1** 決定論的制約 | `DOS_RATE`, `ROGUE_BOUNDS`, `IMU_DESTABILIZED`, `SEMANTIC_MISMATCH`, `SENSOR_SPOOF`, `ROGUE_PUB` | `/cmd_vel` レート上限 (`100 Hz`)、`NaN/Inf`・速度/角速度境界、IMU角速度/傾き上限、指令対オドメトリ整合性、LiDAR走査整合、ROS 2 パブリッシャ **DDS GID ピン留め** |
+| **Tier 2** 統計物理モデル | `KALMAN_CHI_SQ`, `CUSUM_DRIFT` | 2-DOF カルマンイノベーション $\chi^2 > 11.34$（センサ偽装検知）、両側 CUSUM 累積和 $> 1.8$（緩やかなドリフト侵入検知） |
+| **Tier 3** HW安全層 | `WATCHDOG_TIMEOUT`, `HW_FAULT` | ハートビート途絶フェイルクローズ、STO GPIO 電気的帰還不一致 (`FAULT_LOCK`) |
+
+- **応答動作:** 警告時は `DEGRADED`（出力速度 50% クランプ）、重大侵入時は `SAFE_STOP`（`STO=OFF`、D2ブザー `HIGH`、HMAC-SHA256 連鎖監査ログ記録）。
+
+---
+
 ## 検証済み性能・フットプリント
 
-- **組込みコアスループット（`ids_benchmark`、100,000フレーム、Release）:** 平均 `0.071 us`（P99: `0.114 us`）、**`10,579,455 frames/sec`**、`IdsEngine` 状態フットプリント `32,112 bytes`、ホットパスでのヒープ割当 `0`（`ASan+UBSan` および `cppcheck` クリーン）。
-- **Classic ESP32（`ESP32-D0WDQ6` 4MB flash）:**
-  - 既定UART/HILビルド: `217,712` bytes（`0x35270` B、アプリパーティション空き `86%`）
-  - UART + TWAI CAN + WiFi UDPフルビルド: `802,581` bytes（アプリパーティション空き `49%`）、DRAM使用 `70,864` B（残り `109,872` B）、IRAM使用 `102,275` B（残り `28,797` B）
-- **Linuxエッジデーモン:** `valgrind` でリーク `0 bytes in 0 blocks`（`68 allocs, 68 frees`、`0 errors`）。
+- **組込みコア（`ids_benchmark`、100,000フレーム、Release）:** 平均 `0.179 us`（P99: `0.279 us`）、**`4,332,632 frames/sec`**、ホットパスでのヒープ割当 `0`（`ASan+UBSan`・ISO C11 `test_c_api`・`cppcheck` クリーン）。
+- **Classic ESP32 DevKit（`ESP32-D0WDQ6` @ `240 MHz`）— Rover + D2 ブザー例:**
+  - `sizeof(ids::IdsEngine) = 5,792 B`（`kore_ids::Guard = 5,800 B`）、`libids_core_embedded.a` 静的 DRAM/IRAM `0 B`（Flash `11,670 B`）。
+  - アプリ全体静的 DRAM `18,524 B`（使用率 `10.2%`、空きヒープ `290,460 B`）、実機定常ループ遅延 `2,325 – 2,343 cycles`（約 `9.7 us`、`min 8.08 us`）。
+- **Arduino IDE（`esp32:esp32:esp32`）:** Flash `328,741 B`（`25%`）、グローバル DRAM `29,168 B`（`8%`）。
+- **Linuxエッジデーモン:** `valgrind` でリーク `0 bytes in 0 blocks`（`221 allocs, 221 frees`、`0 errors`）。
+
+詳細は **[docs/MEMORY_AND_PERF.md](docs/MEMORY_AND_PERF.md)** を参照してください。
 
 ---
 
@@ -83,6 +108,8 @@
 - [脅威分析・リスク評価（TARA）](docs/TARA.md) / [日本語版](docs/ja/TARA.md)
 - [システムアーキテクチャ概要](docs/ARCHITECTURE.md) / [日本語版](docs/ja/ARCHITECTURE.md)
 - [HILデプロイ・書き込みガイド](docs/HIL_DEPLOYMENT.md)
+- [メモリ・性能最適化レポート (ESP32 / Core)](docs/MEMORY_AND_PERF.md)
+- [ESP32 DevKit Rover + D2 ブザー例](examples/esp32_devkit_rover_buzzer/README.md)
 - [セキュリティポリシー](SECURITY.md)
 - [コントリビューションガイド](CONTRIBUTING.md)
 - [変更履歴](CHANGELOG.md)
