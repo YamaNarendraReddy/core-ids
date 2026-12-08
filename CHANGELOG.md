@@ -6,7 +6,28 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Unified `#include <kore-ids.h>` (`<kore_ids.h>`) embedded SDK in
+  `libs/ids_core_embedded` supporting strict ISO C11 (`kore_ids_ctx_t`), C++20
+  (`kore_ids::Guard` / `ids::IdsEngine`), ESP-IDF (`EXTRA_COMPONENT_DIRS`),
+  PlatformIO (`library.json`), and Arduino IDE 1.5 (`library.properties` +
+  `src/` forwarders), verified with `ids_test_c_api` and `arduino-cli`.
+- ESP32 DevKit Rover + Active DC Buzzer (`D2` / `GPIO 2`) integration example
+  in both ESP-IDF (`examples/esp32_devkit_rover_buzzer/` +
+  `verify_esp32sim_buzzer.sh`) and Arduino
+  (`libs/ids_core_embedded/examples/ESP32_DevKit_Rover_Buzzer/`), verified live
+  on `ESP32-D0WDQ6` hardware flashed with `esptool`.
+- Measured memory and performance optimization report in
+  [docs/MEMORY_AND_PERF.md](docs/MEMORY_AND_PERF.md).
+
 ### Changed
+- Optimized MCU footprint and throughput in `libs/ids_core_embedded`: automatic
+  compact MCU defaults (`IDS_ENABLE_LIDAR=0`, `IDS_AUDIT_RING_CAP=8`,
+  `IDS_EVENT_QUEUE_CAP=8`, `IDS_CAN_MAX_RULES=16`,
+  `IDS_WIRE_MAX_TRACKED_NODES=8` under `ESP_PLATFORM` / `ARDUINO`), hardware-FPU
+  `float` Welford math in `RateWindowTracker`, and `constexpr` Flash `.rodata`
+  CRC-32 LUT (`kCrc32IeeeTable`), reducing `sizeof(ids::IdsEngine)` to `5,792 B`
+  and cutting `firmware/esp32_ids` static `.dram0.bss` by `3,416 B`.
 - Rebranded project to **Kore-IDS (`kore-ids`)** with a baremetal-first
   positioning (`libs/ids_core_embedded`, `firmware/rpi3_baremetal`,
   `firmware/esp32_ids`) alongside companion Linux edge (`platform/linux_edge_ids`)

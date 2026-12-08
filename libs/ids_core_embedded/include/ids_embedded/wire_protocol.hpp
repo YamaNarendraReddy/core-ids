@@ -11,6 +11,14 @@
 #include <cstddef>
 #include <cstdint>
 
+#ifndef IDS_WIRE_MAX_TRACKED_NODES
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_WIRE_MAX_TRACKED_NODES 8U
+#else
+#define IDS_WIRE_MAX_TRACKED_NODES 16U
+#endif
+#endif
+
 namespace ids::wire {
 
 inline constexpr uint16_t kWireMagic = 0x4944U; // "ID"
@@ -59,7 +67,7 @@ struct WireFrame {
 
 class ReplayGuard {
 public:
-    static constexpr size_t kMaxTrackedNodes = 16U;
+    static constexpr size_t kMaxTrackedNodes = static_cast<size_t>(IDS_WIRE_MAX_TRACKED_NODES);
 
     void reset() noexcept;
     [[nodiscard]] bool check_and_accept(uint16_t node_id, uint32_t seq_num) noexcept;

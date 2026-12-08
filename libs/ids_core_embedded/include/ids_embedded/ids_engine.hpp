@@ -16,14 +16,26 @@
 #include <cstdint>
 
 #ifndef IDS_ENABLE_LIDAR
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_ENABLE_LIDAR 0
+#else
 #define IDS_ENABLE_LIDAR 1
+#endif
+#endif
+
+#ifndef IDS_EVENT_QUEUE_CAP
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_EVENT_QUEUE_CAP 8U
+#else
+#define IDS_EVENT_QUEUE_CAP 24U
+#endif
 #endif
 
 namespace ids {
 
 class IdsEngine {
 public:
-    static constexpr size_t kEventQueueCap = 24U;
+    static constexpr size_t kEventQueueCap = static_cast<size_t>(IDS_EVENT_QUEUE_CAP);
 
     explicit IdsEngine(const IdsConfig& cfg = IdsConfig{},
                        uint32_t boot_epoch = 1U,

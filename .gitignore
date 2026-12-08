@@ -10,6 +10,10 @@ firmware/*/sdkconfig.old
 firmware/*/sdkconfig*.local
 firmware/*/sdkconfig.wifi*
 !firmware/*/sdkconfig.wifi.example
+examples/*/build/
+examples/*/managed_components/
+examples/*/sdkconfig
+examples/*/sdkconfig.old
 platform/*/build/
 libs/*/build/
 
@@ -18,6 +22,7 @@ libs/*/build/
 *.csv
 # Source-controlled partition table for the ESP32 firmware build.
 !firmware/esp32_ids/partitions.csv
+!examples/esp32_devkit_rover_buzzer/partitions.csv
 *.bin
 *.elf
 *.vcd

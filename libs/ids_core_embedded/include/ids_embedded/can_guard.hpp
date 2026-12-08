@@ -11,6 +11,14 @@
 #include <cstddef>
 #include <cstdint>
 
+#ifndef IDS_CAN_MAX_RULES
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_CAN_MAX_RULES 16U
+#else
+#define IDS_CAN_MAX_RULES 32U
+#endif
+#endif
+
 namespace ids {
 
 struct CanRule {
@@ -30,7 +38,7 @@ struct CanRule {
 
 class CanBusGuard {
 public:
-    static constexpr size_t kMaxRules = 32U;
+    static constexpr size_t kMaxRules = static_cast<size_t>(IDS_CAN_MAX_RULES);
 
     void reset() noexcept;
     [[nodiscard]] bool add_rule(const CanRule& rule) noexcept;

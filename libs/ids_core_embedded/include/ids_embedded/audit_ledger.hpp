@@ -29,7 +29,11 @@ struct AuditRecord {
 class AuditLedgerEngine {
 public:
 #ifndef IDS_AUDIT_RING_CAP
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_AUDIT_RING_CAP 8U
+#else
 #define IDS_AUDIT_RING_CAP 64U
+#endif
 #endif
     static constexpr size_t kRingCapacity = static_cast<size_t>(IDS_AUDIT_RING_CAP);
     using AuditSinkFn = void (*)(const AuditRecord&, void*) noexcept;

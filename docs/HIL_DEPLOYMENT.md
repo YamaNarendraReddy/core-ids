@@ -240,3 +240,37 @@ credential file is the only production key path.
   `IDS_HMAC_KEY_FILE`). An empty `auth_token` makes the node fail closed.
 - The actuator bridge must subscribe to `/cmd_vel_safe`; `/cmd_vel` and
   `/cmd_vel_safe` are both policed as self-only topics.
+
+---
+
+## 6. Integrating `#include <kore-ids.h>` Into User ESP32 Projects & Flashing via `esptool` CLI
+
+External firmware applications integrate Kore-IDS directly via a single header (`#include <kore-ids.h>` or `#include <kore_ids.h>`) without coupling to `firmware/esp32_ids`:
+
+### Option A: ESP-IDF C/C++ Component (`esptool` CLI)
+1. Point your project's root `CMakeLists.txt` at `libs/ids_core_embedded`:
+   ```cmake
+   set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../libs/ids_core_embedded")
+   ```
+   and list `REQUIRES ids_core_embedded` in `main/CMakeLists.txt`.
+2. Build and flash directly with `esptool`:
+   ```bash
+   source ~/esp/esp-idf/export.sh
+   idf.py -C examples/esp32_devkit_rover_buzzer -B /tmp/build_esp32_rover_buzzer set-target esp32
+   idf.py -C examples/esp32_devkit_rover_buzzer -B /tmp/build_esp32_rover_buzzer build
+   esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 --before default-reset --after hard-reset write-flash -z \
+     --flash-mode dio --flash-freq 40m --flash-size 4MB \
+     0x1000 /tmp/build_esp32_rover_buzzer/bootloader/bootloader.bin \
+     0x8000 /tmp/build_esp32_rover_buzzer/partition_table/partition-table.bin \
+     0x10000 /tmp/build_esp32_rover_buzzer/esp32_devkit_rover_buzzer.bin
+   ```
+
+### Option B: Arduino IDE / `arduino-cli` (`#include <kore-ids.h>`)
+- `libs/ids_core_embedded` ships standard Arduino 1.5 metadata (`library.properties` + `src/` forwarders).
+- Compile or upload `libs/ids_core_embedded/examples/ESP32_DevKit_Rover_Buzzer/ESP32_DevKit_Rover_Buzzer.ino`:
+  ```bash
+  arduino-cli compile --fqbn esp32:esp32:esp32 --library ./libs/ids_core_embedded \
+    ./libs/ids_core_embedded/examples/ESP32_DevKit_Rover_Buzzer
+  ```
+
+See [examples/esp32_devkit_rover_buzzer/README.md](../examples/esp32_devkit_rover_buzzer/README.md) for the pin `D2` (`GPIO 2`) active DC buzzer wiring and [docs/MEMORY_AND_PERF.md](MEMORY_AND_PERF.md) for full DRAM/IRAM/Flash profiling.

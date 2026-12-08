@@ -1,8 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Yama Narendra Reddy
 
+if(DEFINED ESP_PLATFORM)
+    idf_component_register(
+        SRCS
+            "src/sha256_hmac.cpp"
+            "src/wire_protocol.cpp"
+            "src/detectors.cpp"
+            "src/can_guard.cpp"
+            "src/audit_ledger.cpp"
+            "src/ids_engine.cpp"
+            "src/kore_ids_c_api.cpp"
+        INCLUDE_DIRS
+            "include"
+    )
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC
+        IDS_AUDIT_RING_CAP=8
+        IDS_ENABLE_LIDAR=0
+    )
+    target_compile_options(${COMPONENT_LIB} PRIVATE
+        -std=gnu++20
+        -Wall
+        -Wextra
+        -Werror
+        -Wno-missing-field-initializers
+        -fno-exceptions
+        -fno-rtti
+    )
+    return()
+endif()
+
 cmake_minimum_required(VERSION 3.16)
-project(ids_core_embedded VERSION 1.0.0 LANGUAGES CXX)
+project(ids_core_embedded VERSION 1.0.0 LANGUAGES C CXX)
 
 option(IDS_EMBEDDED_BUILD_TESTS "Build standalone GoogleTest unit tests and benchmarks" ON)
 option(IDS_EMBEDDED_ENABLE_SANITIZERS "Enable ASan and UBSan for host test builds" OFF)
@@ -15,6 +44,7 @@ add_library(ids_core_embedded STATIC
     src/can_guard.cpp
     src/audit_ledger.cpp
     src/ids_engine.cpp
+    src/kore_ids_c_api.cpp
 )
 
 add_library(ids::core_embedded ALIAS ids_core_embedded)

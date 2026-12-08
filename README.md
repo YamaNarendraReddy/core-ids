@@ -44,13 +44,61 @@ Engineered for alignment with **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-
 
 ---
 
+## Quick Integration (`#include <kore-ids.h>`)
+
+Any external **Arduino IDE**, **ESP-IDF**, **PlatformIO**, **C11**, or **C++20** firmware project integrates Kore-IDS through a single header:
+
+```cpp
+#include <kore-ids.h>
+
+kore_ids::Guard ids_guard;
+
+void setup() {
+  pinMode(2, OUTPUT); // Active DC buzzer on ESP32 Pin D2 (GPIO 2)
+  ids_guard.begin(micros());
+}
+
+void loop() {
+  const uint64_t now_us = micros();
+  ids_guard.feed_drive(cmd_vx, cmd_wz, now_us);
+  ids_guard.feed_odom(odom_vx, odom_wz, now_us);
+  ids_guard.feed_imu(gyro_z, roll, pitch, now_us);
+  ids_guard.step(now_us);
+
+  const auto safe = ids_guard.filter_drive(cmd_vx, cmd_wz, now_us);
+  digitalWrite(2, ids_guard.intrusion_active() ? HIGH : LOW); // Sound buzzer on intrusion
+}
+```
+
+C firmware uses zero-heap static storage (`kore_ids_ctx_t`):
+
+```c
+#include <kore-ids.h>
+
+static kore_ids_ctx_t g_ids;
+kore_ids_config_t cfg;
+kore_ids_config_init(&cfg);
+kore_ids_init(&g_ids, &cfg, 1U, 0x0010U);
+kore_ids_arm(&g_ids, now_us);
+kore_ids_drive(&g_ids, cmd_vx, cmd_wz, now_us);
+if (kore_ids_intrusion_active(&g_ids)) { /* cut motor STO + activate D2 buzzer */ }
+```
+
+- **Arduino IDE / `arduino-cli`:** Add `libs/ids_core_embedded` via `Sketch -> Include Library -> Add .ZIP Library...` (uses Arduino 1.5 `library.properties`) and open **Examples -> Kore-IDS -> ESP32_DevKit_Rover_Buzzer** (`--fqbn esp32:esp32:esp32`).
+- **ESP-IDF + `esptool` CLI:** Set `EXTRA_COMPONENT_DIRS` to `libs/ids_core_embedded` — see the complete **[ESP32 DevKit Rover + Active DC Buzzer (`D2`) Example](examples/esp32_devkit_rover_buzzer/README.md)**, verified on connected `ESP32-D0WDQ6` silicon via `esptool`.
+
+---
+
 ## Verified Performance & Footprint
 
-- **Embedded Core Throughput (`ids_benchmark`, `100,000` frames, Release):** `0.071 us` mean latency (`P99: 0.114 us`), **`10,579,455 frames/sec`**, `IdsEngine` state footprint `32,112 bytes`, `0` heap allocations on hot path (`ASan+UBSan` + `cppcheck` clean).
-- **Classic ESP32 (`ESP32-D0WDQ6` 4MB flash):**
-  - Default UART/HIL build: `217,712` bytes (`0x35270` B; `86%` app partition free).
-  - Full UART + TWAI CAN + Wi-Fi UDP build: `802,581` bytes (`49%` app partition free), `70,864` B DRAM used (`109,872` B remaining), `102,275` B IRAM used (`28,797` B remaining).
-- **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`68 allocs, 68 frees`, `0 errors`).
+- **Embedded Core (`ids_benchmark`, `100,000` frames, Host Release):** `0.179 us` mean latency (`P50: 0.138 us`, `P99: 0.279 us`), **`4,332,632 frames/sec`**, `0` heap allocations on hot path (`ASan+UBSan` + strict ISO C11 `test_c_api` + `cppcheck` clean).
+- **Classic ESP32 DevKit (`ESP32-D0WDQ6` @ `240 MHz`) — Rover + D2 Buzzer Example:**
+  - `sizeof(ids::IdsEngine) = 5,792 B` (`sizeof(kore_ids::Guard) = 5,800 B`), `0 B` static DRAM/IRAM inside `libids_core_embedded.a` (`11,670 B` Flash).
+  - Full image static DRAM: `18,524 B` (`10.2%`, leaving `162,212 B` + `290,460 B` runtime free heap); nominal loop latency `2,325 – 2,343 cycles` (`9.69 – 9.76 us`, `min 8.08 us`) on live silicon.
+- **Arduino IDE (`esp32:esp32:esp32`):** `328,741 B` Flash (`25%`), `29,168 B` global DRAM (`8%`, leaving `298,512 B`).
+- **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`221 allocs, 221 frees`, `0 errors`).
+
+Full breakdown and before/after optimizations: **[docs/MEMORY_AND_PERF.md](docs/MEMORY_AND_PERF.md)**.
 
 ---
 
@@ -80,4 +128,6 @@ cd kore-ids
 - [System Architecture Overview](docs/ARCHITECTURE.md) / [日本語](docs/ja/ARCHITECTURE.md)
 - [Threat Analysis & Risk Assessment (TARA)](docs/TARA.md) / [日本語](docs/ja/TARA.md)
 - [Hardware-in-the-Loop Deployment & Flashing Guide](docs/HIL_DEPLOYMENT.md)
+- [Memory Footprint & Performance Report (ESP32 & Core)](docs/MEMORY_AND_PERF.md)
+- [ESP32 DevKit Rover + D2 Buzzer SDK Example](examples/esp32_devkit_rover_buzzer/README.md)
 - [Security Policy](SECURITY.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Changelog](CHANGELOG.md) &middot; [License (Apache-2.0)](LICENSE)

@@ -132,8 +132,8 @@ public:
         last_ts_us_ = 0U;
         has_last_ = false;
         iat_count_ = 0U;
-        iat_mean_ = 0.0;
-        iat_m2_ = 0.0;
+        iat_mean_ = 0.0F;
+        iat_m2_ = 0.0F;
     }
 
     void record(uint64_t now_us) noexcept {
@@ -145,17 +145,17 @@ public:
         ++total_count_;
 
         if (has_last_ && now_us >= last_ts_us_) {
-            const double dt_sec = static_cast<double>(now_us - last_ts_us_) * 1.0e-6;
-            // Smooth exponential decay / bounded window Welford reset every 64 samples
+            const float dt_sec = static_cast<float>(now_us - last_ts_us_) * 1.0e-6F;
+            // Bounded 64-sample Welford variance using single-precision HW-FPU math on MCUs
             if (iat_count_ >= 64U) {
                 iat_count_ = 1U;
                 iat_mean_ = dt_sec;
-                iat_m2_ = 0.0;
+                iat_m2_ = 0.0F;
             } else {
                 ++iat_count_;
-                const double delta = dt_sec - iat_mean_;
-                iat_mean_ += delta / static_cast<double>(iat_count_);
-                const double delta2 = dt_sec - iat_mean_;
+                const float delta = dt_sec - iat_mean_;
+                iat_mean_ += delta / static_cast<float>(iat_count_);
+                const float delta2 = dt_sec - iat_mean_;
                 iat_m2_ += delta * delta2;
             }
         }
@@ -198,7 +198,7 @@ public:
         if (iat_count_ < 3U) {
             return 0.0F;
         }
-        return static_cast<float>(iat_m2_ / static_cast<double>(iat_count_ - 1U));
+        return iat_m2_ / static_cast<float>(iat_count_ - 1U);
     }
 
 private:
@@ -209,8 +209,8 @@ private:
     uint64_t last_ts_us_{0U};
     bool has_last_{false};
     size_t iat_count_{0U};
-    double iat_mean_{0.0};
-    double iat_m2_{0.0};
+    float iat_mean_{0.0F};
+    float iat_m2_{0.0F};
 };
 
 } // namespace ids

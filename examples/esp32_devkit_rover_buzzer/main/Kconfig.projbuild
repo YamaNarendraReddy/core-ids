@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Yama Narendra Reddy
+
+menu "Kore-IDS ESP32 DevKit Rover Buzzer Example"
+
+config ROVER_BUZZER_GPIO
+    int "Active DC buzzer GPIO pin (DevKit D2 = GPIO 2)"
+    default 2
+    range 0 33
+    help
+        GPIO pin connected to the active DC buzzer (+ -> D2/GPIO2, - -> GND).
+        Also drives the onboard ESP32 DevKit blue LED.
+
+config ROVER_MOTOR_ENABLE_GPIO
+    int "Safe Torque Off / Motor Enable GPIO pin (DevKit D4 = GPIO 4)"
+    default 4
+    range 0 33
+    help
+        GPIO held HIGH while IDS state is MONITORING/DEGRADED and driven LOW
+        immediately when IDS enters SAFE_STOP or FAULT_LOCK.
+
+config ROVER_UART_BAUD
+    int "Interactive CLI UART baud rate"
+    default 115200
+    range 9600 921600
+
+endmenu

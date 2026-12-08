@@ -1,0 +1,46 @@
+{
+  "name": "kore-ids",
+  "version": "2.1.0",
+  "description": "Zero-heap bare-metal robotics Intrusion Detection System & Safe Torque Off guard (#include <kore-ids.h>).",
+  "keywords": [
+    "ids",
+    "intrusion-detection",
+    "robotics",
+    "esp32",
+    "can-bus",
+    "security",
+    "baremetal",
+    "kalman",
+    "hmac-sha256"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YamaNarendraReddy/kore-ids.git"
+  },
+  "authors": [
+    {
+      "name": "Yama Narendra Reddy",
+      "maintainer": true
+    }
+  ],
+  "license": "Apache-2.0",
+  "frameworks": [
+    "arduino",
+    "espidf"
+  ],
+  "platforms": [
+    "espressif32",
+    "*"
+  ],
+  "headers": [
+    "kore-ids.h",
+    "kore_ids.h"
+  ],
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src",
+    "flags": [
+      "-std=gnu++20"
+    ]
+  }
+}

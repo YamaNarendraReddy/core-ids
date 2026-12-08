@@ -10,7 +10,11 @@
 #include <cstdint>
 
 #ifndef IDS_ENABLE_LIDAR
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+#define IDS_ENABLE_LIDAR 0
+#else
 #define IDS_ENABLE_LIDAR 1
+#endif
 #endif
 
 namespace ids {
