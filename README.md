@@ -3,6 +3,7 @@
 English | [日本語](README.ja.md)
 
 **License:** `Apache-2.0` (see [LICENSE](LICENSE))  
+**Website & Docs:** [yamanarendrareddy.github.io/kore-ids](https://yamanarendrareddy.github.io/kore-ids/)  
 **Repository:** [github.com/YamaNarendraReddy/kore-ids](https://github.com/YamaNarendraReddy/kore-ids)
 
 A deterministic, zero-heap, fail-closed **Intrusion Detection & Active Safe-Stop System** built baremetal-first for **no-OS AArch64 SoCs (Raspberry Pi 3 BCM2837)** and **MCUs (ESP32 / ESP32-S3)**, with optional companion bridges for **Embedded Linux Gateways (KoraOS, Raspberry Pi 3/4/5, NVIDIA Jetson)** and **ROS 2 Jazzy**.
