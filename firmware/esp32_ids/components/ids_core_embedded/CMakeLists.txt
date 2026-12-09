@@ -9,7 +9,7 @@ idf_component_register(
         "../../../../libs/ids_core_embedded/src/can_guard.cpp"
         "../../../../libs/ids_core_embedded/src/audit_ledger.cpp"
         "../../../../libs/ids_core_embedded/src/ids_engine.cpp"
-        "../../../../libs/ids_core_embedded/src/kore_ids_c_api.cpp"
+        "../../../../libs/ids_core_embedded/src/core_ids_c_api.cpp"
     INCLUDE_DIRS
         "../../../../libs/ids_core_embedded/include"
 )

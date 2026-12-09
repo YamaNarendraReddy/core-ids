@@ -105,7 +105,7 @@ PIDS="$PIDS $!"
 sleep 2.0
 
 echo "[2/6] Verifying Hardened SOC HTTP server (no python http.server)..."
-curl -fsS http://127.0.0.1:18080/ | grep -q "KORE-IDS"
+curl -fsS http://127.0.0.1:18080/ | grep -q "CORE-IDS"
 curl -fsS http://127.0.0.1:18080/dashboard.js | grep -q "sendSafetyCmd"
 
 echo "[3/6] Verifying normal MONITORING state and /cmd_vel SafetyGate pass-through..."
@@ -159,7 +159,7 @@ ROS_SECURITY_STRATEGY=Enforce \
 SROS_DASH_PID="$!"
 
 sleep 1.4
-curl -fsS http://127.0.0.1:18081/ | grep -q "KORE-IDS"
+curl -fsS http://127.0.0.1:18081/ | grep -q "CORE-IDS"
 kill -TERM "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
 wait "$SROS_CORE_PID" "$SROS_DASH_PID" 2>/dev/null || true
 grep -q "Found security directory: /tmp/test_sros2_keystore/enclaves/ids_core" /tmp/e2e_sros2_core.log

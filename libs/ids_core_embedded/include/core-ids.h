@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Copyright (C) 2026 Yama Narendra Reddy */
 /*
- * Kore-IDS Unified Embedded SDK Header (<kore-ids.h>)
+ * Core-IDS Unified Embedded SDK Header (<core-ids.h>)
  *
  * Works identically across:
  *   - C99 / C11 firmware projects (.c)
@@ -11,30 +11,30 @@
  *   - PlatformIO (library.json)
  */
 
-#ifndef KORE_IDS_H
-#define KORE_IDS_H
+#ifndef CORE_IDS_H
+#define CORE_IDS_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define KORE_IDS_VERSION_MAJOR 2
-#define KORE_IDS_VERSION_MINOR 1
-#define KORE_IDS_VERSION_PATCH 0
+#define CORE_IDS_VERSION_MAJOR 2
+#define CORE_IDS_VERSION_MINOR 1
+#define CORE_IDS_VERSION_PATCH 0
 
-#define KORE_IDS_HMAC_KEY_BYTES 32U
+#define CORE_IDS_HMAC_KEY_BYTES 32U
 
 /*
- * Static zero-heap backing buffer size for kore_ids_ctx_t (C callers).
+ * Static zero-heap backing buffer size for core_ids_ctx_t (C callers).
  * Uses a compact footprint on ESP32 / Arduino when LiDAR & large audit rings are off.
  */
-#ifndef KORE_IDS_CTX_MAX_BYTES
+#ifndef CORE_IDS_CTX_MAX_BYTES
 #if (defined(ESP_PLATFORM) || defined(ARDUINO)) && \
     (!defined(IDS_ENABLE_LIDAR) || (IDS_ENABLE_LIDAR == 0)) && \
     (!defined(IDS_AUDIT_RING_CAP) || (IDS_AUDIT_RING_CAP <= 16))
-#define KORE_IDS_CTX_MAX_BYTES 12288U
+#define CORE_IDS_CTX_MAX_BYTES 12288U
 #else
-#define KORE_IDS_CTX_MAX_BYTES 32768U
+#define CORE_IDS_CTX_MAX_BYTES 32768U
 #endif
 #endif
 
@@ -42,42 +42,42 @@
 extern "C" {
 #endif
 
-typedef enum kore_ids_platform_e {
-    KORE_IDS_PLATFORM_GROUND_AGV = 0,
-    KORE_IDS_PLATFORM_UAV = 1
-} kore_ids_platform_t;
+typedef enum core_ids_platform_e {
+    CORE_IDS_PLATFORM_GROUND_AGV = 0,
+    CORE_IDS_PLATFORM_UAV = 1
+} core_ids_platform_t;
 
-typedef enum kore_ids_state_e {
-    KORE_IDS_STATE_INIT = 0,
-    KORE_IDS_STATE_MONITORING = 1,
-    KORE_IDS_STATE_DEGRADED = 2,
-    KORE_IDS_STATE_SAFE_STOP = 3,
-    KORE_IDS_STATE_FAULT_LOCK = 4
-} kore_ids_state_t;
+typedef enum core_ids_state_e {
+    CORE_IDS_STATE_INIT = 0,
+    CORE_IDS_STATE_MONITORING = 1,
+    CORE_IDS_STATE_DEGRADED = 2,
+    CORE_IDS_STATE_SAFE_STOP = 3,
+    CORE_IDS_STATE_FAULT_LOCK = 4
+} core_ids_state_t;
 
-typedef enum kore_ids_attack_e {
-    KORE_IDS_ATTACK_NONE = 0,
-    KORE_IDS_ATTACK_DOS_RATE = 1,
-    KORE_IDS_ATTACK_ROGUE_BOUNDS = 2,
-    KORE_IDS_ATTACK_SEMANTIC_MISMATCH = 3,
-    KORE_IDS_ATTACK_KALMAN_CHI_SQ = 4,
-    KORE_IDS_ATTACK_CUSUM_DRIFT = 5,
-    KORE_IDS_ATTACK_SENSOR_SPOOF = 6,
-    KORE_IDS_ATTACK_IMU_DESTABILIZED = 7,
-    KORE_IDS_ATTACK_CAN_FLOOD = 8,
-    KORE_IDS_ATTACK_CAN_UNAUTHORIZED_ID = 9,
-    KORE_IDS_ATTACK_CAN_DLC_MISMATCH = 10,
-    KORE_IDS_ATTACK_CAN_TIMING_ANOMALY = 11,
-    KORE_IDS_ATTACK_WIRE_AUTH_FAILURE = 12,
-    KORE_IDS_ATTACK_WIRE_REPLAY = 13,
-    KORE_IDS_ATTACK_WATCHDOG_TIMEOUT = 14,
-    KORE_IDS_ATTACK_ROGUE_PUBLISHER = 15,
-    KORE_IDS_ATTACK_NETWORK_SYN_FLOOD = 16,
-    KORE_IDS_ATTACK_HARDWARE_FAULT = 17
-} kore_ids_attack_t;
+typedef enum core_ids_attack_e {
+    CORE_IDS_ATTACK_NONE = 0,
+    CORE_IDS_ATTACK_DOS_RATE = 1,
+    CORE_IDS_ATTACK_ROGUE_BOUNDS = 2,
+    CORE_IDS_ATTACK_SEMANTIC_MISMATCH = 3,
+    CORE_IDS_ATTACK_KALMAN_CHI_SQ = 4,
+    CORE_IDS_ATTACK_CUSUM_DRIFT = 5,
+    CORE_IDS_ATTACK_SENSOR_SPOOF = 6,
+    CORE_IDS_ATTACK_IMU_DESTABILIZED = 7,
+    CORE_IDS_ATTACK_CAN_FLOOD = 8,
+    CORE_IDS_ATTACK_CAN_UNAUTHORIZED_ID = 9,
+    CORE_IDS_ATTACK_CAN_DLC_MISMATCH = 10,
+    CORE_IDS_ATTACK_CAN_TIMING_ANOMALY = 11,
+    CORE_IDS_ATTACK_WIRE_AUTH_FAILURE = 12,
+    CORE_IDS_ATTACK_WIRE_REPLAY = 13,
+    CORE_IDS_ATTACK_WATCHDOG_TIMEOUT = 14,
+    CORE_IDS_ATTACK_ROGUE_PUBLISHER = 15,
+    CORE_IDS_ATTACK_NETWORK_SYN_FLOOD = 16,
+    CORE_IDS_ATTACK_HARDWARE_FAULT = 17
+} core_ids_attack_t;
 
-typedef struct kore_ids_config_s {
-    kore_ids_platform_t platform;
+typedef struct core_ids_config_s {
+    core_ids_platform_t platform;
     uint32_t dos_rate_hz;
     uint32_t can_max_rate_hz;
     float max_linear_vel_mps;
@@ -88,99 +88,99 @@ typedef struct kore_ids_config_s {
     bool auto_mitigate;
     bool require_heartbeat;
     bool has_master_key;
-    uint8_t master_key[KORE_IDS_HMAC_KEY_BYTES];
-} kore_ids_config_t;
+    uint8_t master_key[CORE_IDS_HMAC_KEY_BYTES];
+} core_ids_config_t;
 
-typedef struct kore_ids_snapshot_s {
-    kore_ids_state_t state;
+typedef struct core_ids_snapshot_s {
+    core_ids_state_t state;
     bool sto_allow_actuators;
     bool intrusion_active;
-    kore_ids_attack_t last_attack;
+    core_ids_attack_t last_attack;
     uint32_t cmd_rate_hz;
     uint32_t can_rate_hz;
     float last_chi2_score;
     float last_cusum_score;
     uint64_t total_alerts;
     uint64_t total_wire_rejected;
-} kore_ids_snapshot_t;
+} core_ids_snapshot_t;
 
 /*
  * Opaque caller-owned static context (zero dynamic allocation).
- * Declare globally or as static storage, then initialize with kore_ids_init().
+ * Declare globally or as static storage, then initialize with core_ids_init().
  */
-typedef struct kore_ids_ctx_s {
-    uint64_t storage[(KORE_IDS_CTX_MAX_BYTES + 7U) / 8U];
+typedef struct core_ids_ctx_s {
+    uint64_t storage[(CORE_IDS_CTX_MAX_BYTES + 7U) / 8U];
     uint32_t magic;
     uint8_t last_attack;
     uint8_t reserved[3];
-} kore_ids_ctx_t;
+} core_ids_ctx_t;
 
-size_t kore_ids_sizeof_engine(void);
-size_t kore_ids_sizeof_ctx(void);
+size_t core_ids_sizeof_engine(void);
+size_t core_ids_sizeof_ctx(void);
 
-void kore_ids_config_init(kore_ids_config_t* cfg);
-bool kore_ids_init(kore_ids_ctx_t* ctx,
-                   const kore_ids_config_t* cfg,
+void core_ids_config_init(core_ids_config_t* cfg);
+bool core_ids_init(core_ids_ctx_t* ctx,
+                   const core_ids_config_t* cfg,
                    uint32_t boot_epoch,
                    uint16_t node_id);
-void kore_ids_arm(kore_ids_ctx_t* ctx, uint64_t now_us);
-void kore_ids_estop(kore_ids_ctx_t* ctx, uint64_t now_us, const char* reason);
-bool kore_ids_rearm(kore_ids_ctx_t* ctx, uint64_t now_us, bool authorized);
-void kore_ids_load_default_can_rules(kore_ids_ctx_t* ctx);
+void core_ids_arm(core_ids_ctx_t* ctx, uint64_t now_us);
+void core_ids_estop(core_ids_ctx_t* ctx, uint64_t now_us, const char* reason);
+bool core_ids_rearm(core_ids_ctx_t* ctx, uint64_t now_us, bool authorized);
+void core_ids_load_default_can_rules(core_ids_ctx_t* ctx);
 
-void kore_ids_heartbeat(kore_ids_ctx_t* ctx, uint64_t now_us);
-void kore_ids_drive(kore_ids_ctx_t* ctx,
+void core_ids_heartbeat(core_ids_ctx_t* ctx, uint64_t now_us);
+void core_ids_drive(core_ids_ctx_t* ctx,
                     float linear_x_mps,
                     float angular_z_rps,
                     uint64_t now_us);
-void kore_ids_odom(kore_ids_ctx_t* ctx,
+void core_ids_odom(core_ids_ctx_t* ctx,
                    float linear_x_mps,
                    float angular_z_rps,
                    uint64_t now_us);
-void kore_ids_imu(kore_ids_ctx_t* ctx,
+void core_ids_imu(core_ids_ctx_t* ctx,
                   float gyro_z_rps,
                   float roll_rad,
                   float pitch_rad,
                   uint64_t now_us);
-void kore_ids_can_frame(kore_ids_ctx_t* ctx,
+void core_ids_can_frame(core_ids_ctx_t* ctx,
                         uint32_t can_id,
                         const uint8_t* data,
                         uint8_t dlc,
                         bool extended_id,
                         bool rtr,
                         uint64_t now_us);
-int kore_ids_ingest_wire(kore_ids_ctx_t* ctx,
+int core_ids_ingest_wire(core_ids_ctx_t* ctx,
                          const uint8_t* raw,
                          size_t len,
                          uint64_t now_us);
-void kore_ids_tick(kore_ids_ctx_t* ctx, uint64_t now_us);
+void core_ids_tick(core_ids_ctx_t* ctx, uint64_t now_us);
 
-bool kore_ids_filter_drive(const kore_ids_ctx_t* ctx,
+bool core_ids_filter_drive(const core_ids_ctx_t* ctx,
                            float in_vx,
                            float in_wz,
                            float* out_vx,
                            float* out_wz);
-bool kore_ids_sto_allow(const kore_ids_ctx_t* ctx);
-kore_ids_state_t kore_ids_state(const kore_ids_ctx_t* ctx);
-bool kore_ids_intrusion_active(const kore_ids_ctx_t* ctx);
-kore_ids_attack_t kore_ids_last_attack(const kore_ids_ctx_t* ctx);
-uint64_t kore_ids_alert_count(kore_ids_ctx_t* ctx);
-void kore_ids_snapshot(kore_ids_ctx_t* ctx,
+bool core_ids_sto_allow(const core_ids_ctx_t* ctx);
+core_ids_state_t core_ids_state(const core_ids_ctx_t* ctx);
+bool core_ids_intrusion_active(const core_ids_ctx_t* ctx);
+core_ids_attack_t core_ids_last_attack(const core_ids_ctx_t* ctx);
+uint64_t core_ids_alert_count(core_ids_ctx_t* ctx);
+void core_ids_snapshot(core_ids_ctx_t* ctx,
                        uint64_t now_us,
-                       kore_ids_snapshot_t* out);
-bool kore_ids_pop_audit_line(kore_ids_ctx_t* ctx,
+                       core_ids_snapshot_t* out);
+bool core_ids_pop_audit_line(core_ids_ctx_t* ctx,
                              char* out_buf,
                              size_t out_cap);
 
-const char* kore_ids_state_name(kore_ids_state_t state);
-const char* kore_ids_attack_name(kore_ids_attack_t attack);
+const char* core_ids_state_name(core_ids_state_t state);
+const char* core_ids_attack_name(core_ids_attack_t attack);
 
 #ifdef __cplusplus
 } /* extern "C" */
 
 #include "ids_embedded/ids_engine.hpp"
 
-namespace kore_ids {
+namespace core_ids {
 
 // High-level zero-heap C++ / Arduino guard wrapping ids::IdsEngine.
 class Guard {
@@ -325,8 +325,8 @@ private:
     ids::AttackType last_attack_{ids::AttackType::kNone};
 };
 
-} // namespace kore_ids
+} // namespace core_ids
 
 #endif /* __cplusplus */
 
-#endif /* KORE_IDS_H */
+#endif /* CORE_IDS_H */

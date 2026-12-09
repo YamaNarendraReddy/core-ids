@@ -3,10 +3,10 @@
 
 # ESP32 DevKit Rover + Active DC Buzzer (`D2`) Example
 
-Demonstrates how a real ESP32 DevKit robotics application integrates **Kore-IDS** using a single header:
+Demonstrates how a real ESP32 DevKit robotics application integrates **Core-IDS** using a single header:
 
 ```cpp
-#include <kore-ids.h>
+#include <core-ids.h>
 ```
 
 ## Hardware Wiring (ESP32 DevKit v1)

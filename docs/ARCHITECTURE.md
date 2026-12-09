@@ -1,4 +1,4 @@
-# Kore-IDS System Architecture Overview
+# Core-IDS System Architecture Overview
 
 English | [日本語](ja/ARCHITECTURE.md)
 

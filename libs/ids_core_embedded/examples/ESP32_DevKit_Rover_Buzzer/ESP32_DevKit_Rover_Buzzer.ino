@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Yama Narendra Reddy
 /*
- * Kore-IDS Arduino IDE Example: ESP32 DevKit Rover + Active DC Buzzer on Pin D2
+ * Core-IDS Arduino IDE Example: ESP32 DevKit Rover + Active DC Buzzer on Pin D2
  *
  * Wiring:
  *   - Active DC Buzzer (+) -> ESP32 Pin D2 (GPIO 2, also onboard blue LED)
@@ -15,7 +15,7 @@
  */
 
 #include <Arduino.h>
-#include <kore-ids.h>
+#include <core-ids.h>
 
 #include <cstdio>
 #include <cstring>
@@ -26,7 +26,7 @@ constexpr int kBuzzerPinD2 = 2;
 constexpr int kMotorEnablePinD4 = 4;
 constexpr uint64_t kControlPeriodUs = 20000ULL; // 50 Hz rover loop
 
-kore_ids::Guard g_ids;
+core_ids::Guard g_ids;
 ids::IdsState g_prev_state = ids::IdsState::kInit;
 bool g_prev_buzzer = false;
 
@@ -81,7 +81,7 @@ void print_status(uint64_t now_us) {
       static_cast<double>(g_safe_vx),
       static_cast<double>(g_safe_wz),
       static_cast<unsigned long long>(snap.total_alerts),
-      static_cast<unsigned int>(sizeof(kore_ids::Guard)),
+      static_cast<unsigned int>(sizeof(core_ids::Guard)),
       static_cast<unsigned long>(ESP.getFreeHeap()),
       static_cast<unsigned long>(g_last_cycle_count));
 }
@@ -189,7 +189,7 @@ void setup() {
   sync_outputs(now_us);
 
   Serial.printf("ESP32 ARDUINO ROVER+IDS READY | sizeof(Guard)=%u B | FreeHeap=%lu B\r\n",
-                static_cast<unsigned int>(sizeof(kore_ids::Guard)),
+                static_cast<unsigned int>(sizeof(core_ids::Guard)),
                 static_cast<unsigned long>(ESP.getFreeHeap()));
   g_next_tick_us = now_us + kControlPeriodUs;
 }

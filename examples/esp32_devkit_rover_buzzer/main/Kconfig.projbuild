@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Yama Narendra Reddy
 
-menu "Kore-IDS ESP32 DevKit Rover Buzzer Example"
+menu "Core-IDS ESP32 DevKit Rover Buzzer Example"
 
 config ROVER_BUZZER_GPIO
     int "Active DC buzzer GPIO pin (DevKit D2 = GPIO 2)"

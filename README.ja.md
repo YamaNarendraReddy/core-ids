@@ -1,4 +1,4 @@
-# Kore-IDS（kore-ids）— ベアメタル指向 サイバーフィジカルIDS
+# Core-IDS（core-ids）— ベアメタル指向 サイバーフィジカルIDS
 
 **ベアメタルSoC（RPi3 AArch64 MMIO）およびMCU（ESP32 / ESP32-S3）**を中核（Zone 0）に据え、任意のコンパニオンとして**組込みLinuxエッジゲートウェイ（KoraOS / Raspberry Pi 3/4/5 / NVIDIA Jetson）**および **ROS 2 Jazzy** を統合した、決定論的・ゼロヒープ・標準規格指向の侵入検知・能動型セーフストップ（Safe-Stop）システムです。
 
@@ -53,11 +53,11 @@
 
 ---
 
-## クイック統合（`#include <kore-ids.h>`）
+## クイック統合（`#include <core-ids.h>`）
 
 外部の **Arduino IDE**・**ESP-IDF**・**PlatformIO**・**C11**・**C++20** プロジェクトへ単一ヘッダで組み込めます:
 
-- **Arduino IDE / `arduino-cli`:** `libs/ids_core_embedded` を追加し、`#include <kore-ids.h>` と `Examples -> Kore-IDS -> ESP32_DevKit_Rover_Buzzer` を使用（`--fqbn esp32:esp32:esp32`）。
+- **Arduino IDE / `arduino-cli`:** `libs/ids_core_embedded` を追加し、`#include <core-ids.h>` と `Examples -> Core-IDS -> ESP32_DevKit_Rover_Buzzer` を使用（`--fqbn esp32:esp32:esp32`）。
 - **ESP-IDF + `esptool` CLI:** `EXTRA_COMPONENT_DIRS` に `libs/ids_core_embedded` を指定 — 詳細・D2（`GPIO 2`）ブザー実機例は [examples/esp32_devkit_rover_buzzer/README.md](examples/esp32_devkit_rover_buzzer/README.md) を参照。
 
 ---
@@ -79,7 +79,7 @@
 
 - **組込みコア（`ids_benchmark`、100,000フレーム、Release）:** 平均 `0.179 us`（P99: `0.279 us`）、**`4,332,632 frames/sec`**、ホットパスでのヒープ割当 `0`（`ASan+UBSan`・ISO C11 `test_c_api`・`cppcheck` クリーン）。
 - **Classic ESP32 DevKit（`ESP32-D0WDQ6` @ `240 MHz`）— Rover + D2 ブザー例:**
-  - `sizeof(ids::IdsEngine) = 5,792 B`（`kore_ids::Guard = 5,800 B`）、`libids_core_embedded.a` 静的 DRAM/IRAM `0 B`（Flash `11,670 B`）。
+  - `sizeof(ids::IdsEngine) = 5,792 B`（`core_ids::Guard = 5,800 B`）、`libids_core_embedded.a` 静的 DRAM/IRAM `0 B`（Flash `11,670 B`）。
   - アプリ全体静的 DRAM `18,524 B`（使用率 `10.2%`、空きヒープ `290,460 B`）、実機定常ループ遅延 `2,325 – 2,343 cycles`（約 `9.7 us`、`min 8.08 us`）。
 - **Arduino IDE（`esp32:esp32:esp32`）:** Flash `328,741 B`（`25%`）、グローバル DRAM `29,168 B`（`8%`）。
 - **Linuxエッジデーモン:** `valgrind` でリーク `0 bytes in 0 blocks`（`221 allocs, 221 frees`、`0 errors`）。

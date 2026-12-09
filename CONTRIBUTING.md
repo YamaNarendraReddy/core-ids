@@ -1,6 +1,6 @@
-# Contributing to Kore-IDS (`kore-ids`)
+# Contributing to Core-IDS (`core-ids`)
 
-Thanks for helping make Kore-IDS safer and more reliable.
+Thanks for helping make Core-IDS safer and more reliable.
 
 ## Ground Rules
 

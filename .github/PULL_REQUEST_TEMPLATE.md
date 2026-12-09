@@ -1,6 +1,6 @@
 ## Summary
 
-Describe the change and which layer(s) of **Kore-IDS** it affects (`libs/ids_core_embedded`, `firmware/rpi3_baremetal`, `firmware/esp32_ids`, `platform/linux_edge_ids`, `src/`).
+Describe the change and which layer(s) of **Core-IDS** it affects (`libs/ids_core_embedded`, `firmware/rpi3_baremetal`, `firmware/esp32_ids`, `platform/linux_edge_ids`, `src/`).
 
 ## Security-Impact Checklist
 

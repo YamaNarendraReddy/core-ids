@@ -1,6 +1,6 @@
-# Kore-IDS — Hardware-in-the-Loop (HIL) Deployment & Verification Guide
+# Core-IDS — Hardware-in-the-Loop (HIL) Deployment & Verification Guide
 
-This guide covers flashing, wiring, deploying, and verifying **Kore-IDS (`kore-ids`)** across baremetal **ESP32 / ESP32-S3** and **RPi3 AArch64**, **KoraOS / Raspberry Pi (3/4/5) / NVIDIA Jetson**, and companion **ROS 2 Jazzy**.
+This guide covers flashing, wiring, deploying, and verifying **Core-IDS (`core-ids`)** across baremetal **ESP32 / ESP32-S3** and **RPi3 AArch64**, **KoraOS / Raspberry Pi (3/4/5) / NVIDIA Jetson**, and companion **ROS 2 Jazzy**.
 
 ---
 
@@ -124,7 +124,7 @@ journalctl -u ids-edge.service -f
 ```bash
 distrobox enter ros2-jazzy
 source /opt/ros/jazzy/setup.bash
-cd kore-ids
+cd core-ids
 colcon build --symlink-install
 colcon test --event-handlers console_direct+
 source install/setup.bash
@@ -243,9 +243,9 @@ credential file is the only production key path.
 
 ---
 
-## 6. Integrating `#include <kore-ids.h>` Into User ESP32 Projects & Flashing via `esptool` CLI
+## 6. Integrating `#include <core-ids.h>` Into User ESP32 Projects & Flashing via `esptool` CLI
 
-External firmware applications integrate Kore-IDS directly via a single header (`#include <kore-ids.h>` or `#include <kore_ids.h>`) without coupling to `firmware/esp32_ids`:
+External firmware applications integrate Core-IDS directly via a single header (`#include <core-ids.h>` or `#include <core_ids.h>`) without coupling to `firmware/esp32_ids`:
 
 ### Option A: ESP-IDF C/C++ Component (`esptool` CLI)
 1. Point your project's root `CMakeLists.txt` at `libs/ids_core_embedded`:
@@ -265,7 +265,7 @@ External firmware applications integrate Kore-IDS directly via a single header (
      0x10000 /tmp/build_esp32_rover_buzzer/esp32_devkit_rover_buzzer.bin
    ```
 
-### Option B: Arduino IDE / `arduino-cli` (`#include <kore-ids.h>`)
+### Option B: Arduino IDE / `arduino-cli` (`#include <core-ids.h>`)
 - `libs/ids_core_embedded` ships standard Arduino 1.5 metadata (`library.properties` + `src/` forwarders).
 - Compile or upload `libs/ids_core_embedded/examples/ESP32_DevKit_Rover_Buzzer/ESP32_DevKit_Rover_Buzzer.ino`:
   ```bash

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yama Narendra Reddy
 
 #include "buzzer_d2.hpp"
-#include "kore-ids.h"
+#include "core-ids.h"
 
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
@@ -24,7 +24,7 @@ namespace {
 constexpr const char* kTag = "rover_ids";
 constexpr uint64_t kControlPeriodUs = 20000ULL; // 50 Hz rover motor control loop
 
-kore_ids::Guard g_ids;
+core_ids::Guard g_ids;
 rover_hw::SafetyOutputs g_hw;
 
 struct RoverPlant {
@@ -110,7 +110,7 @@ void sync_hardware_outputs(uint64_t now_us) noexcept {
 
 void print_help() noexcept {
     std::printf(
-        "\n--- Kore-IDS ESP32 DevKit Rover + D%d DC Buzzer Commands ---\n"
+        "\n--- Core-IDS ESP32 DevKit Rover + D%d DC Buzzer Commands ---\n"
         "  status              Print IDS state, D%d buzzer, memory & cycle stats\n"
         "  drive <vx> <wz>     Set rover drive velocity (nominal <= 1.0 m/s)\n"
         "  attack rogue        Inject rogue velocity spike (3.5 m/s -> ROGUE_BOUNDS)\n"
@@ -159,7 +159,7 @@ void print_status(uint64_t now_us) noexcept {
         "min_heap=%lu B | stack_hwm=%lu B | tick_cycles(last/avg/min/max)=%lu/%lu/%lu/%lu "
         "(avg=%.2f us @ %dMHz)\n",
         static_cast<unsigned int>(sizeof(ids::IdsEngine)),
-        static_cast<unsigned int>(sizeof(kore_ids::Guard)),
+        static_cast<unsigned int>(sizeof(core_ids::Guard)),
         static_cast<unsigned long>(esp_get_free_heap_size()),
         static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
         static_cast<unsigned long>(stack_hwm_words * sizeof(StackType_t)),

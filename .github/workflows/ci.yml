@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Yama Narendra Reddy
 
-name: Kore-IDS Verification
+name: Core-IDS Verification
 
 on:
   push:

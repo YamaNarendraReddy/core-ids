@@ -2,4 +2,4 @@
 /* Copyright (C) 2026 Yama Narendra Reddy */
 
 #pragma once
-#include "../include/kore-ids.h"
+#include "../include/core_ids.h"

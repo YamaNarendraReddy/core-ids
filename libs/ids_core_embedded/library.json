@@ -1,7 +1,7 @@
 {
-  "name": "kore-ids",
+  "name": "core-ids",
   "version": "2.1.0",
-  "description": "Zero-heap bare-metal robotics Intrusion Detection System & Safe Torque Off guard (#include <kore-ids.h>).",
+  "description": "Zero-heap bare-metal robotics Intrusion Detection System & Safe Torque Off guard (#include <core-ids.h>).",
   "keywords": [
     "ids",
     "intrusion-detection",
@@ -15,7 +15,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/YamaNarendraReddy/kore-ids.git"
+    "url": "https://github.com/YamaNarendraReddy/core-ids.git"
   },
   "authors": [
     {
@@ -33,8 +33,8 @@
     "*"
   ],
   "headers": [
-    "kore-ids.h",
-    "kore_ids.h"
+    "core-ids.h",
+    "core_ids.h"
   ],
   "build": {
     "includeDir": "include",

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (C) 2026 Yama Narendra Reddy -->
 
-# Kore-IDS Memory Footprint & Performance Report (ESP32 & Baremetal Core)
+# Core-IDS Memory Footprint & Performance Report (ESP32 & Baremetal Core)
 
-This report documents the measured static RAM (`DRAM`), instruction RAM (`IRAM`), Flash (`.text` / `.rodata`), task stack headroom, heap behavior, and cycle-accurate latency of **Kore-IDS (`kore-ids`)** on real **ESP32 (`ESP32-D0WDQ6`, 240 MHz)** silicon, **Arduino (`esp32:esp32:esp32`)**, **`esp32sim`**, and the **Host C/C++ Engine**.
+This report documents the measured static RAM (`DRAM`), instruction RAM (`IRAM`), Flash (`.text` / `.rodata`), task stack headroom, heap behavior, and cycle-accurate latency of **Core-IDS (`core-ids`)** on real **ESP32 (`ESP32-D0WDQ6`, 240 MHz)** silicon, **Arduino (`esp32:esp32:esp32`)**, **`esp32sim`**, and the **Host C/C++ Engine**.
 
 ---
 
@@ -57,7 +57,7 @@ Measured with `xtensa-esp32-elf-size` and `python3 -m esp_idf_size` after `idf.p
 | **Total Static DRAM** | **`18,524 B` (`10.2%`)** | **`162,212 B`** remain + IRAM/DRAM heap (`290,460 B` runtime free heap) | Includes FreeRTOS, UART, GPIO, newlib, rover plant & IDS |
 | **Total Static IRAM** | **`57,083 B` (`43.6%`)** | **`73,989 B`** remain | Vectors `1,028 B` + IRAM `.text` `56,055 B` |
 | **`libids_core_embedded.a`** | **`0 B` DRAM / `0 B` IRAM / `11,670 B` Flash** | — | `11,242 B` `.text` + `428 B` `.rodata` |
-| **`libmain.a` (Rover + `g_ids`)** | **`5,976 B` DRAM / `3,645 B` Flash** | — | `sizeof(kore_ids::Guard) = 5,800 B` (`IdsEngine = 5,792 B`) + `176 B` app state |
+| **`libmain.a` (Rover + `g_ids`)** | **`5,976 B` DRAM / `3,645 B` Flash** | — | `sizeof(core_ids::Guard) = 5,800 B` (`IdsEngine = 5,792 B`) + `176 B` app state |
 
 ### 3.2 Per-Object File Size (`libids_core_embedded.a` in Rover Buzzer Example)
 
@@ -98,7 +98,7 @@ Captured live over `/dev/ttyUSB0` on **`ESP32-D0WDQ6 (revision v1.0)` @ `240 MHz
 
 ## 5. Recommended Further Optimizations & Compile-Time Tuning Knobs
 
-Users integrating `<kore-ids.h>` can override these macros at compile time (`target_compile_definitions` or `-D` build flags) depending on mission requirements:
+Users integrating `<core-ids.h>` can override these macros at compile time (`target_compile_definitions` or `-D` build flags) depending on mission requirements:
 
 | Macro | Default (MCU) | Default (Host/ROS 2) | Effect of Tuning |
 |---|---|---|---|
@@ -107,7 +107,7 @@ Users integrating `<kore-ids.h>` can override these macros at compile time (`tar
 | `IDS_EVENT_QUEUE_CAP` | `8U` | `24U` | Buffered `DetectionEvent` slots (`~176 B` per slot) |
 | `IDS_CAN_MAX_RULES` | `16U` | `32U` | CAN allowlist slot count (`~56 B` per rule) |
 | `IDS_WIRE_MAX_TRACKED_NODES` | `8U` | `16U` | Replay-guard peer table size (`~24 B` per node) |
-| `KORE_IDS_CTX_MAX_BYTES` | `12288U` | `32768U` | Static buffer size for `kore_ids_ctx_t` in pure C callers (C++ uses exact `5,792 B`) |
+| `CORE_IDS_CTX_MAX_BYTES` | `12288U` | `32768U` | Static buffer size for `core_ids_ctx_t` in pure C callers (C++ uses exact `5,792 B`) |
 
 **Potential Future Optimizations (not yet needed for 50 Hz – 1 kHz loops):**
 - **Hardware SHA-256 Accelerator (ESP32 / ESP32-S3):** Offloading `IdsEngine`'s `AuditRecord` SHA-256 compression to ESP32's peripheral SHA engine (`esp_sha`) can reduce intrusion-burst `~42k`-cycle HMAC latency further if logging >500 alerts/sec.

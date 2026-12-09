@@ -1,4 +1,4 @@
-# Security Policy — Kore-IDS (`kore-ids`)
+# Security Policy — Core-IDS (`core-ids`)
 
 ## Supported Versions
 

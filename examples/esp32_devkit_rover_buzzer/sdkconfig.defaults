@@ -1,4 +1,4 @@
-# ESP32 DevKit Rover + Kore-IDS D2 Active DC Buzzer Configuration
+# ESP32 DevKit Rover + Core-IDS D2 Active DC Buzzer Configuration
 CONFIG_IDF_TARGET="esp32"
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

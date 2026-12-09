@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Yama Narendra Reddy
 
 name: Bug Report
-description: Report a deterministic runtime, build, or hardware bug in Kore-IDS
+description: Report a deterministic runtime, build, or hardware bug in Core-IDS
 labels: ["bug"]
 body:
   - type: dropdown

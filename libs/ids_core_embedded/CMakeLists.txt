@@ -10,7 +10,7 @@ if(DEFINED ESP_PLATFORM)
             "src/can_guard.cpp"
             "src/audit_ledger.cpp"
             "src/ids_engine.cpp"
-            "src/kore_ids_c_api.cpp"
+            "src/core_ids_c_api.cpp"
         INCLUDE_DIRS
             "include"
     )
@@ -44,7 +44,7 @@ add_library(ids_core_embedded STATIC
     src/can_guard.cpp
     src/audit_ledger.cpp
     src/ids_engine.cpp
-    src/kore_ids_c_api.cpp
+    src/core_ids_c_api.cpp
 )
 
 add_library(ids::core_embedded ALIAS ids_core_embedded)

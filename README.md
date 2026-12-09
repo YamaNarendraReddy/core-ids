@@ -1,10 +1,10 @@
-# Kore-IDS (`kore-ids`) — Baremetal-First Cyber-Physical IDS
+# Core-IDS (`core-ids`) — Baremetal-First Cyber-Physical IDS
 
 English | [日本語](README.ja.md)
 
 **License:** `Apache-2.0` (see [LICENSE](LICENSE))  
-**Website & Docs:** [yamanarendrareddy.github.io/kore-ids](https://yamanarendrareddy.github.io/kore-ids/)  
-**Repository:** [github.com/YamaNarendraReddy/kore-ids](https://github.com/YamaNarendraReddy/kore-ids)
+**Website & Docs:** [yamanarendrareddy.github.io/core-ids](https://yamanarendrareddy.github.io/core-ids/)  
+**Repository:** [github.com/YamaNarendraReddy/core-ids](https://github.com/YamaNarendraReddy/core-ids)
 
 A deterministic, zero-heap, fail-closed **Intrusion Detection & Active Safe-Stop System** built baremetal-first for **no-OS AArch64 SoCs (Raspberry Pi 3 BCM2837)** and **MCUs (ESP32 / ESP32-S3)**, with optional companion bridges for **Embedded Linux Gateways (KoraOS, Raspberry Pi 3/4/5, NVIDIA Jetson)** and **ROS 2 Jazzy**.
 
@@ -45,14 +45,14 @@ Engineered for alignment with **IEC 62443-4-2**, **ISO/SAE 21434**, **ISO 13849-
 
 ---
 
-## Quick Integration (`#include <kore-ids.h>`)
+## Quick Integration (`#include <core-ids.h>`)
 
-Any external **Arduino IDE**, **ESP-IDF**, **PlatformIO**, **C11**, or **C++20** firmware project integrates Kore-IDS through a single header:
+Any external **Arduino IDE**, **ESP-IDF**, **PlatformIO**, **C11**, or **C++20** firmware project integrates Core-IDS through a single header:
 
 ```cpp
-#include <kore-ids.h>
+#include <core-ids.h>
 
-kore_ids::Guard ids_guard;
+core_ids::Guard ids_guard;
 
 void setup() {
   pinMode(2, OUTPUT); // Active DC buzzer on ESP32 Pin D2 (GPIO 2)
@@ -71,28 +71,28 @@ void loop() {
 }
 ```
 
-C firmware uses zero-heap static storage (`kore_ids_ctx_t`):
+C firmware uses zero-heap static storage (`core_ids_ctx_t`):
 
 ```c
-#include <kore-ids.h>
+#include <core-ids.h>
 
-static kore_ids_ctx_t g_ids;
-kore_ids_config_t cfg;
-kore_ids_config_init(&cfg);
-kore_ids_init(&g_ids, &cfg, 1U, 0x0010U);
-kore_ids_arm(&g_ids, now_us);
-kore_ids_drive(&g_ids, cmd_vx, cmd_wz, now_us);
-if (kore_ids_intrusion_active(&g_ids)) { /* cut motor STO + activate D2 buzzer */ }
+static core_ids_ctx_t g_ids;
+core_ids_config_t cfg;
+core_ids_config_init(&cfg);
+core_ids_init(&g_ids, &cfg, 1U, 0x0010U);
+core_ids_arm(&g_ids, now_us);
+core_ids_drive(&g_ids, cmd_vx, cmd_wz, now_us);
+if (core_ids_intrusion_active(&g_ids)) { /* cut motor STO + activate D2 buzzer */ }
 ```
 
-- **Arduino IDE / `arduino-cli`:** Add `libs/ids_core_embedded` via `Sketch -> Include Library -> Add .ZIP Library...` (uses Arduino 1.5 `library.properties`) and open **Examples -> Kore-IDS -> ESP32_DevKit_Rover_Buzzer** (`--fqbn esp32:esp32:esp32`).
+- **Arduino IDE / `arduino-cli`:** Add `libs/ids_core_embedded` via `Sketch -> Include Library -> Add .ZIP Library...` (uses Arduino 1.5 `library.properties`) and open **Examples -> Core-IDS -> ESP32_DevKit_Rover_Buzzer** (`--fqbn esp32:esp32:esp32`).
 - **ESP-IDF + `esptool` CLI:** Set `EXTRA_COMPONENT_DIRS` to `libs/ids_core_embedded` — see the complete **[ESP32 DevKit Rover + Active DC Buzzer (`D2`) Example](examples/esp32_devkit_rover_buzzer/README.md)**, verified on connected `ESP32-D0WDQ6` silicon via `esptool`.
 
 ---
 
 ## Detectable Attacks & Safety Responses (4 Tiers, 17 Classes)
 
-Kore-IDS detects **17 attack and hardware-fault types** (`ids::AttackType` in [types.hpp](libs/ids_core_embedded/include/ids_embedded/types.hpp)) across 4 defense-in-depth tiers:
+Core-IDS detects **17 attack and hardware-fault types** (`ids::AttackType` in [types.hpp](libs/ids_core_embedded/include/ids_embedded/types.hpp)) across 4 defense-in-depth tiers:
 
 ### Tier 0 — Protocol, Bus & Network Intrusion Guards
 
@@ -146,7 +146,7 @@ Interactive ESP32 DevKit serial attack injection commands on `/dev/ttyUSB0`: `at
 
 - **Embedded Core (`ids_benchmark`, `100,000` frames, Host Release):** `0.179 us` mean latency (`P50: 0.138 us`, `P99: 0.279 us`), **`4,332,632 frames/sec`**, `0` heap allocations on hot path (`ASan+UBSan` + strict ISO C11 `test_c_api` + `cppcheck` clean).
 - **Classic ESP32 DevKit (`ESP32-D0WDQ6` @ `240 MHz`) — Rover + D2 Buzzer Example:**
-  - `sizeof(ids::IdsEngine) = 5,792 B` (`sizeof(kore_ids::Guard) = 5,800 B`), `0 B` static DRAM/IRAM inside `libids_core_embedded.a` (`11,670 B` Flash).
+  - `sizeof(ids::IdsEngine) = 5,792 B` (`sizeof(core_ids::Guard) = 5,800 B`), `0 B` static DRAM/IRAM inside `libids_core_embedded.a` (`11,670 B` Flash).
   - Full image static DRAM: `18,524 B` (`10.2%`, leaving `162,212 B` + `290,460 B` runtime free heap); nominal loop latency `2,325 – 2,343 cycles` (`9.69 – 9.76 us`, `min 8.08 us`) on live silicon.
 - **Arduino IDE (`esp32:esp32:esp32`):** `328,741 B` Flash (`25%`), `29,168 B` global DRAM (`8%`, leaving `298,512 B`).
 - **Linux Edge Daemon:** `0 bytes in 0 blocks` leaked under `valgrind` (`221 allocs, 221 frees`, `0 errors`).
@@ -160,8 +160,8 @@ Full breakdown and before/after optimizations: **[docs/MEMORY_AND_PERF.md](docs/
 ## Quick Verification
 
 ```bash
-git clone https://github.com/YamaNarendraReddy/kore-ids.git
-cd kore-ids
+git clone https://github.com/YamaNarendraReddy/core-ids.git
+cd core-ids
 
 # Baremetal core + QEMU RPi3 baremetal verification
 ./scripts/verify_all.sh --suite core,rpi3
