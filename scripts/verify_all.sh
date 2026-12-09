@@ -188,7 +188,7 @@ run_ros2() {
             source /opt/ros/jazzy/setup.bash
             set -u
             cd '"$ROOT"'
-            colcon build --symlink-install
+            colcon build --symlink-install --base-paths src
             colcon test --event-handlers console_direct+
             colcon test-result --verbose
             ./install/ids_bringup/lib/ids_bringup/e2e_verify_ros2.sh "'"$ROOT"'"
@@ -201,7 +201,7 @@ run_ros2() {
             source /opt/ros/jazzy/setup.bash
             set -u
             cd "$ROOT"
-            colcon build --symlink-install
+            colcon build --symlink-install --base-paths src
             colcon test --event-handlers console_direct+
             colcon test-result --verbose
             ./install/ids_bringup/lib/ids_bringup/e2e_verify_ros2.sh "$ROOT"
