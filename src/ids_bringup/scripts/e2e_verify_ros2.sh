@@ -64,6 +64,28 @@ wait_for_topic() {
   return 1
 }
 
+# Each `ros2 topic echo` invocation is a fresh node that must re-discover the
+# publisher endpoint; under CI load it can fail with "Could not determine the
+# type for the passed topic" even after `ros2 topic list` saw the topic.
+# /ids/status is published every 500 ms, so retry echo until the expected
+# status text appears instead of asserting on a single one-shot invocation.
+wait_for_status() {
+  local pattern="$1"
+  local timeout="${2:-30}"
+  local deadline=$((SECONDS + timeout))
+  local out=""
+  while (( SECONDS < deadline )); do
+    out="$(timeout 5 ros2 topic echo /ids/status --once 2>/dev/null || true)"
+    if grep -q "$pattern" <<<"$out"; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "Timed out waiting for /ids/status matching: $pattern" >&2
+  [[ -n "$out" ]] && echo "$out" >&2
+  return 1
+}
+
 wait_for_service() {
   local service="$1"
   local timeout="${2:-30}"
@@ -110,14 +132,14 @@ curl -fsS http://127.0.0.1:18080/dashboard.js | grep -q "sendSafetyCmd"
 
 echo "[3/6] Verifying normal MONITORING state and /cmd_vel SafetyGate pass-through..."
 wait_for_topic /ids/status
-ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
-ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: true"
+wait_for_status "state: MONITORING"
+wait_for_status "sto_allow_actuators: true"
 
 echo "[4/6] Injecting Rogue Node + Kinematic Breach -> expecting SAFE_STOP & STO=false..."
 ros2 run ids_attacks rogue_cmd_node --ros-args -p duration_sec:=1.2 >/tmp/e2e_rogue.log 2>&1 || true
 sleep 0.5
-ros2 topic echo /ids/status --once | grep -q "state: SAFE_STOP"
-ros2 topic echo /ids/status --once | grep -q "sto_allow_actuators: false"
+wait_for_status "state: SAFE_STOP"
+wait_for_status "sto_allow_actuators: false"
 
 echo "[5/6] Testing authenticated SafetyCommand service (reject bad token, accept E2E-TOKEN)..."
 wait_for_service /ids/safety_command
@@ -125,7 +147,7 @@ ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \
   "{action: 'REARM', auth_token: 'BAD', reason: 'test'}" | grep -qi "accepted=False"
 ros2 service call /ids/safety_command ids_msgs/srv/SafetyCommand \
   "{action: 'REARM', auth_token: 'E2E-TOKEN', reason: 'operator verified'}" | grep -qi "accepted=True"
-ros2 topic echo /ids/status --once | grep -q "state: MONITORING"
+wait_for_status "state: MONITORING"
 
 echo "[6/6] Injecting DoS flood + verifying Keyed HMAC Audit Ledger..."
 ros2 run ids_attacks dos_attack_node --ros-args -p frequency_hz:=250 -p duration_sec:=1.5 >/tmp/e2e_dos.log 2>&1 || true
