@@ -17,8 +17,26 @@ public:
         pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel_raw", 10);
         start_ = std::chrono::steady_clock::now();
         timer_ = create_wall_timer(std::chrono::milliseconds(100), [this]() {
+            const auto now = std::chrono::steady_clock::now();
+            if (!attack_started_) {
+                // DDS matching is asynchronous: under CI load, discovery can
+                // take longer than a short duration_sec. Don't burn the
+                // attack window before the victim subscription is matched,
+                // or every message is published to nobody and the run exits
+                // undetected. Cap the wait so the node still terminates
+                // promptly when no subscriber ever appears.
+                if (pub_->get_subscription_count() == 0) {
+                    if (std::chrono::duration<double>(now - start_).count() > 15.0) {
+                        timer_->cancel();
+                        rclcpp::shutdown();
+                    }
+                    return;
+                }
+                attack_started_ = true;
+                attack_start_ = now;
+            }
             const double elapsed =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
+                std::chrono::duration<double>(now - attack_start_).count();
             if (elapsed > duration_sec_) {
                 timer_->cancel();
                 rclcpp::shutdown();
@@ -35,6 +53,8 @@ private:
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub_;
     rclcpp::TimerBase::SharedPtr timer_;
     std::chrono::steady_clock::time_point start_;
+    std::chrono::steady_clock::time_point attack_start_;
+    bool attack_started_{false};
     double duration_sec_{4.0};
     double linear_x_{3.5};
 };

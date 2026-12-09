@@ -136,7 +136,7 @@ wait_for_status "state: MONITORING"
 wait_for_status "sto_allow_actuators: true"
 
 echo "[4/6] Injecting Rogue Node + Kinematic Breach -> expecting SAFE_STOP & STO=false..."
-ros2 run ids_attacks rogue_cmd_node --ros-args -p duration_sec:=1.2 >/tmp/e2e_rogue.log 2>&1 || true
+ros2 run ids_attacks rogue_cmd_node --ros-args -p duration_sec:=2.5 >/tmp/e2e_rogue.log 2>&1 || true
 sleep 0.5
 wait_for_status "state: SAFE_STOP"
 wait_for_status "sto_allow_actuators: false"
